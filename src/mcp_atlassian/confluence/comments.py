@@ -127,6 +127,39 @@ class CommentsMixin(ConfluenceClient):
             )
         return None
 
+    def _read_v1_comments(self, page_id: str) -> tuple[str, list[dict[str, Any]]]:
+        """Read the page's space key and its bounded v1 comment collection."""
+        page = self.confluence.get_page_by_id(page_id=page_id, expand="space")
+        space_key = page.get("space", {}).get("key", "")
+        comments = self._get_all_v1_page_comments(
+            page_id,
+            expand=(
+                f"{self._v1_comment_body_expand()},version,container,"
+                "ancestors,extensions.inlineProperties,extensions.resolution"
+            ),
+        )
+        return space_key, comments
+
+    def _comment_model(
+        self,
+        response: dict[str, Any],
+        html: str,
+        space_key: str,
+        *,
+        return_markdown: bool,
+    ) -> ConfluenceComment:
+        """Render the selected body without modifying the API response."""
+        processed_html, markdown = self.preprocessor.process_html_content(
+            html, space_key=space_key, confluence_client=self.confluence
+        )
+        model_data = response.copy()
+        body = response.get("body", {}).copy()
+        view = body.get("view", {}).copy()
+        view["value"] = markdown if return_markdown else processed_html
+        body["view"] = view
+        model_data["body"] = body
+        return ConfluenceComment.from_api_response(model_data, base_url=self.config.url)
+
     def get_page_comments(
         self, page_id: str, *, return_markdown: bool = True
     ) -> list[ConfluenceComment]:
@@ -160,60 +193,18 @@ class CommentsMixin(ConfluenceClient):
                 read_parts: tuple[Any, ...] = (footer, inline)
                 raw_comments = [*footer, *inline]
             else:
-                # Get page info to extract space details
-                page = self.confluence.get_page_by_id(page_id=page_id, expand="space")
-                space_key = page.get("space", {}).get("key", "")
-
-                # Get comments with expanded content
-                raw_comments = self._get_all_v1_page_comments(
-                    page_id,
-                    expand=(
-                        f"{self._v1_comment_body_expand()},version,container,"
-                        "ancestors,extensions.inlineProperties,"
-                        "extensions.resolution"
-                    ),
-                )
+                space_key, raw_comments = self._read_v1_comments(page_id)
                 read_parts = (raw_comments,)
 
-            # Process each comment
-            comment_models = []
-            for comment_data in raw_comments:
-                # Get the content based on format
-                body = _comment_body_html(comment_data)
-                processed_html, processed_markdown = (
-                    self.preprocessor.process_html_content(
-                        body, space_key=space_key, confluence_client=self.confluence
-                    )
+            comment_models = [
+                self._comment_model(
+                    comment,
+                    _comment_body_html(comment),
+                    space_key,
+                    return_markdown=return_markdown,
                 )
-
-                # Create a copy of the comment data to modify
-                modified_comment_data = comment_data.copy()
-                if "body" in modified_comment_data:
-                    modified_comment_data["body"] = modified_comment_data["body"].copy()
-                    if "view" in modified_comment_data["body"]:
-                        modified_comment_data["body"]["view"] = modified_comment_data[
-                            "body"
-                        ]["view"].copy()
-
-                # Modify the body value based on the return format
-                if "body" not in modified_comment_data:
-                    modified_comment_data["body"] = {}
-                if "view" not in modified_comment_data["body"]:
-                    modified_comment_data["body"]["view"] = {}
-
-                # Set the appropriate content based on return format
-                modified_comment_data["body"]["view"]["value"] = (
-                    processed_markdown if return_markdown else processed_html
-                )
-
-                # Create the model with the processed content
-                comment_model = ConfluenceComment.from_api_response(
-                    modified_comment_data,
-                    base_url=self.config.url,
-                )
-
-                comment_models.append(comment_model)
-
+                for comment in raw_comments
+            ]
             return merge_truncation(comment_models, *read_parts)
 
         except KeyError as e:
@@ -411,7 +402,8 @@ class CommentsMixin(ConfluenceClient):
                 if page_id:
                     return page_id
 
-        raise ValueError(f"Could not resolve page for parent comment {comment_id}")
+        message = f"Could not resolve page for parent comment {comment_id}"
+        raise ValueError(message)
 
     def get_inline_comments(
         self, page_id: str, *, return_markdown: bool = True
@@ -433,17 +425,7 @@ class CommentsMixin(ConfluenceClient):
                 read_parts: tuple[Any, ...] = (raw_comments,)
                 space_key = ""
             else:
-                # v1: fetch all child comments then filter by location=inline
-                page = self.confluence.get_page_by_id(page_id=page_id, expand="space")
-                space_key = page.get("space", {}).get("key", "")
-                all_comments = self._get_all_v1_page_comments(
-                    page_id,
-                    expand=(
-                        f"{self._v1_comment_body_expand()},version,container,"
-                        "ancestors,extensions.inlineProperties,"
-                        "extensions.resolution"
-                    ),
-                )
+                space_key, all_comments = self._read_v1_comments(page_id)
                 read_parts = (all_comments,)
                 raw_comments = [
                     c
@@ -451,37 +433,15 @@ class CommentsMixin(ConfluenceClient):
                     if c.get("extensions", {}).get("location") == "inline"
                 ]
 
-            comment_models = []
-            for comment_data in raw_comments:
-                body = _comment_body_html(comment_data)
-                processed_html, processed_markdown = (
-                    self.preprocessor.process_html_content(
-                        body, space_key=space_key, confluence_client=self.confluence
-                    )
+            comment_models = [
+                self._comment_model(
+                    comment,
+                    _comment_body_html(comment),
+                    space_key,
+                    return_markdown=return_markdown,
                 )
-
-                modified_comment_data = comment_data.copy()
-                if "body" in modified_comment_data:
-                    modified_comment_data["body"] = modified_comment_data["body"].copy()
-                    if "view" in modified_comment_data["body"]:
-                        modified_comment_data["body"]["view"] = modified_comment_data[
-                            "body"
-                        ]["view"].copy()
-                if "body" not in modified_comment_data:
-                    modified_comment_data["body"] = {}
-                if "view" not in modified_comment_data["body"]:
-                    modified_comment_data["body"]["view"] = {}
-
-                modified_comment_data["body"]["view"]["value"] = (
-                    processed_markdown if return_markdown else processed_html
-                )
-
-                comment_models.append(
-                    ConfluenceComment.from_api_response(
-                        modified_comment_data, base_url=self.config.url
-                    )
-                )
-
+                for comment in raw_comments
+            ]
             return merge_truncation(comment_models, *read_parts)
 
         except KeyError as e:
@@ -634,27 +594,4 @@ class CommentsMixin(ConfluenceClient):
                 body_html = str(part["value"])
                 break
 
-        _, processed_markdown = self.preprocessor.process_html_content(
-            body_html,
-            space_key=space_key,
-            confluence_client=self.confluence,
-        )
-
-        modified_response = response.copy()
-        if "body" in modified_response:
-            modified_response["body"] = modified_response["body"].copy()
-            if "view" in modified_response["body"]:
-                modified_response["body"]["view"] = modified_response["body"][
-                    "view"
-                ].copy()
-        if "body" not in modified_response:
-            modified_response["body"] = {}
-        if "view" not in modified_response["body"]:
-            modified_response["body"]["view"] = {}
-
-        modified_response["body"]["view"]["value"] = processed_markdown
-
-        return ConfluenceComment.from_api_response(
-            modified_response,
-            base_url=self.config.url,
-        )
+        return self._comment_model(response, body_html, space_key, return_markdown=True)

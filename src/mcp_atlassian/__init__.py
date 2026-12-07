@@ -189,6 +189,115 @@ SECRET_CLI_OPTIONS: dict[str, tuple[str, str]] = {
 }
 
 
+def _listener_tls(
+    transport: str, tls_cli_certfile: str | None, tls_cli_keyfile: str | None
+) -> tuple[str | None, str | None]:
+    """Resolve and preflight the inbound TLS files for the selected transport."""
+
+    def resolve_tls_path(
+        env_name: str, cli_name: str, cli_value: str | None
+    ) -> str | None:
+        """CLI wins over env, mirroring host/port/path above. A value that is
+        set but blank (e.g. templated config rendering an unset value as "")
+        is a configuration error, not "TLS off" — checked on the selected
+        source only, so a provided CLI flag overrides a blank env var."""
+        if cli_value is not None:
+            if not cli_value.strip():
+                logger.error(f"{cli_name} is set but empty; provide a file path.")
+                sys.exit(1)
+            return cli_value
+        env_value = os.getenv(env_name)
+        if env_value is not None and not env_value.strip():
+            logger.error(
+                f"{env_name} is set but empty; provide a file path or unset "
+                "the variable."
+            )
+            sys.exit(1)
+        return env_value
+
+    final_ssl_certfile: str | None = None
+    final_ssl_keyfile: str | None = None
+    final_ssl_enabled = False
+    if transport == "stdio":
+        # No network listener: the TLS options are ignored entirely — no
+        # validation, just one warning so the operator isn't silently ignored.
+        if (
+            tls_cli_certfile is not None
+            or tls_cli_keyfile is not None
+            or os.getenv("MCP_SSL_CERTFILE") is not None
+            or os.getenv("MCP_SSL_KEYFILE") is not None
+        ):
+            logger.warning(
+                "TLS certificate configured but transport is 'stdio'; the "
+                "options are ignored because stdio has no network listener."
+            )
+    else:
+        final_ssl_certfile = resolve_tls_path(
+            "MCP_SSL_CERTFILE", "--ssl-certfile", tls_cli_certfile
+        )
+        final_ssl_keyfile = resolve_tls_path(
+            "MCP_SSL_KEYFILE", "--ssl-keyfile", tls_cli_keyfile
+        )
+
+        # A half-configured listener fails obscurely deep in uvicorn startup,
+        # so require both or neither and fail fast with a clear message.
+        if bool(final_ssl_certfile) != bool(final_ssl_keyfile):
+            logger.error(
+                "--ssl-certfile and --ssl-keyfile (env MCP_SSL_CERTFILE / "
+                "MCP_SSL_KEYFILE) must be provided together."
+            )
+            sys.exit(1)
+        final_ssl_enabled = bool(final_ssl_certfile) and bool(final_ssl_keyfile)
+        # The OS trust store injection replaces ssl.SSLContext globally with
+        # truststore's client-side-only context, whose post-handshake
+        # peer-cert verification rejects every INBOUND TLS connection (a
+        # server's peer sends no certificate). uvicorn builds its listener
+        # context from ssl.SSLContext, so the two features cannot coexist in
+        # one process; fail fast with the remediation rather than serving a
+        # listener that resets every connection. This is a static
+        # incompatibility, so check it before the per-deployment file checks.
+        if final_ssl_enabled and _TRUSTSTORE_INJECTED:
+            logger.error(
+                "The HTTPS listener (--ssl-certfile/--ssl-keyfile) cannot be "
+                "used while the OS trust store is injected. Set "
+                "MCP_ATLASSIAN_USE_SYSTEM_TRUSTSTORE=false as a process "
+                "environment variable or in the default .env file (--env-file "
+                "is loaded too late to affect trust store injection). Outbound "
+                "SSL verification then uses the bundled certifi CAs; for a "
+                "private CA set both REQUESTS_CA_BUNDLE and SSL_CERT_FILE "
+                "(see the HTTP transport docs)."
+            )
+            sys.exit(1)
+        # Neither source is existence-checked at parse time (click must not
+        # reject paths that stdio would ignore), so check the selected values
+        # here: a missing file fails fast with a clear message instead of an
+        # opaque uvicorn error after the listener log line.
+        if final_ssl_certfile and not os.path.isfile(final_ssl_certfile):
+            logger.error(
+                "TLS certificate file not found or not a regular file: "
+                f"{final_ssl_certfile!r}"
+            )
+            sys.exit(1)
+        if final_ssl_keyfile and not os.path.isfile(final_ssl_keyfile):
+            logger.error(
+                "TLS private key file not found or not a regular file: "
+                f"{final_ssl_keyfile!r}"
+            )
+            sys.exit(1)
+        if final_ssl_certfile and final_ssl_keyfile:
+            _preflight_tls_certificates(final_ssl_certfile, final_ssl_keyfile)
+    logger.debug(f"Final TLS for HTTP listener: enabled={final_ssl_enabled}")
+    return final_ssl_certfile, final_ssl_keyfile
+
+
+def _option_provided(ctx: click.Context, name: str) -> bool:
+    """Identify values supplied by the caller instead of Click defaults."""
+    return ctx.get_parameter_source(name) not in (
+        click.core.ParameterSource.DEFAULT_MAP,
+        click.core.ParameterSource.DEFAULT,
+    )
+
+
 def _warn_secret_cli_options(ctx: click.Context) -> None:
     """Warn when a secret was passed as a command-line argument.
 
@@ -440,14 +549,6 @@ def main(
         f"Logging stream set to: {'stdout' if logging_stream is sys.stdout else 'stderr'}"
     )
 
-    def was_option_provided(ctx: click.Context, param_name: str) -> bool:
-        return (
-            ctx.get_parameter_source(param_name)
-            != click.core.ParameterSource.DEFAULT_MAP
-            and ctx.get_parameter_source(param_name)
-            != click.core.ParameterSource.DEFAULT
-        )
-
     if env_file:
         logger.debug(f"Loading environment from file: {env_file}")
         load_dotenv(env_file, override=True)
@@ -473,7 +574,7 @@ def main(
 
     # Transport precedence
     final_transport = os.getenv("TRANSPORT", "stdio").lower()
-    if click_ctx and was_option_provided(click_ctx, "transport"):
+    if click_ctx and _option_provided(click_ctx, "transport"):
         final_transport = transport
     if final_transport not in ["stdio", "sse", "streamable-http"]:
         logger.warning(
@@ -484,7 +585,7 @@ def main(
 
     # Stateless precedence
     final_stateless = is_env_truthy("STATELESS", "false")
-    if click_ctx and was_option_provided(click_ctx, "stateless"):
+    if click_ctx and _option_provided(click_ctx, "stateless"):
         final_stateless = stateless
     logger.debug(f"Final stateless determined: {final_stateless}")
 
@@ -499,172 +600,78 @@ def main(
     final_port = 8000
     if os.getenv("PORT") and os.getenv("PORT").isdigit():
         final_port = int(os.getenv("PORT"))
-    if click_ctx and was_option_provided(click_ctx, "port"):
+    if click_ctx and _option_provided(click_ctx, "port"):
         final_port = port
     logger.debug(f"Final port for HTTP transports: {final_port}")
 
     # Host precedence
     final_host = os.getenv("HOST", "0.0.0.0")  # noqa: S104
-    if click_ctx and was_option_provided(click_ctx, "host"):
+    if click_ctx and _option_provided(click_ctx, "host"):
         final_host = host
     logger.debug(f"Final host for HTTP transports: {final_host}")
 
     # Path precedence
     final_path: str | None = os.getenv("STREAMABLE_HTTP_PATH", None)
-    if click_ctx and was_option_provided(click_ctx, "path"):
+    if click_ctx and _option_provided(click_ctx, "path"):
         final_path = path
     logger.debug(
         f"Final path for Streamable HTTP: {final_path if final_path else 'FastMCP default'}"
     )
 
-    # TLS for the server's own HTTPS listener (sse/streamable-http).
-    def resolve_tls_path(
-        env_name: str, cli_name: str, cli_value: str | None
-    ) -> str | None:
-        """CLI wins over env, mirroring host/port/path above. A value that is
-        set but blank (e.g. templated config rendering an unset value as "")
-        is a configuration error, not "TLS off" — checked on the selected
-        source only, so a provided CLI flag overrides a blank env var."""
-        if cli_value is not None:
-            if not cli_value.strip():
-                logger.error(f"{cli_name} is set but empty; provide a file path.")
-                sys.exit(1)
-            return cli_value
-        env_value = os.getenv(env_name)
-        if env_value is not None and not env_value.strip():
-            logger.error(
-                f"{env_name} is set but empty; provide a file path or unset "
-                "the variable."
-            )
-            sys.exit(1)
-        return env_value
-
-    tls_cli_certfile = (
+    final_ssl_certfile, final_ssl_keyfile = _listener_tls(
+        final_transport,
         ssl_certfile
-        if click_ctx and was_option_provided(click_ctx, "ssl_certfile")
-        else None
-    )
-    tls_cli_keyfile = (
+        if click_ctx and _option_provided(click_ctx, "ssl_certfile")
+        else None,
         ssl_keyfile
-        if click_ctx and was_option_provided(click_ctx, "ssl_keyfile")
-        else None
+        if click_ctx and _option_provided(click_ctx, "ssl_keyfile")
+        else None,
     )
-    final_ssl_certfile: str | None = None
-    final_ssl_keyfile: str | None = None
-    final_ssl_enabled = False
-    if final_transport == "stdio":
-        # No network listener: the TLS options are ignored entirely — no
-        # validation, just one warning so the operator isn't silently ignored.
-        if (
-            tls_cli_certfile is not None
-            or tls_cli_keyfile is not None
-            or os.getenv("MCP_SSL_CERTFILE") is not None
-            or os.getenv("MCP_SSL_KEYFILE") is not None
+    final_ssl_enabled = bool(final_ssl_certfile and final_ssl_keyfile)
+
+    # Apply explicit CLI settings after the dotenv configuration.
+    if click_ctx:
+        for option, variable, value in (
+            ("enabled_tools", "ENABLED_TOOLS", enabled_tools),
+            ("toolsets", "TOOLSETS", toolsets),
+            ("confluence_url", "CONFLUENCE_URL", confluence_url),
+            ("confluence_username", "CONFLUENCE_USERNAME", confluence_username),
+            ("confluence_token", "CONFLUENCE_API_TOKEN", confluence_token),
+            (
+                "confluence_personal_token",
+                "CONFLUENCE_PERSONAL_TOKEN",
+                confluence_personal_token,
+            ),
+            ("jira_url", "JIRA_URL", jira_url),
+            ("jira_username", "JIRA_USERNAME", jira_username),
+            ("jira_token", "JIRA_API_TOKEN", jira_token),
+            ("jira_personal_token", "JIRA_PERSONAL_TOKEN", jira_personal_token),
+            ("oauth_client_id", "ATLASSIAN_OAUTH_CLIENT_ID", oauth_client_id),
+            (
+                "oauth_client_secret",
+                "ATLASSIAN_OAUTH_CLIENT_SECRET",
+                oauth_client_secret,
+            ),
+            ("oauth_redirect_uri", "ATLASSIAN_OAUTH_REDIRECT_URI", oauth_redirect_uri),
+            ("oauth_scope", "ATLASSIAN_OAUTH_SCOPE", oauth_scope),
+            ("oauth_cloud_id", "ATLASSIAN_OAUTH_CLOUD_ID", oauth_cloud_id),
+            ("oauth_access_token", "ATLASSIAN_OAUTH_ACCESS_TOKEN", oauth_access_token),
+            ("read_only", "READ_ONLY_MODE", str(read_only).lower()),
+            (
+                "confluence_ssl_verify",
+                "CONFLUENCE_SSL_VERIFY",
+                str(confluence_ssl_verify).lower(),
+            ),
+            (
+                "confluence_spaces_filter",
+                "CONFLUENCE_SPACES_FILTER",
+                confluence_spaces_filter,
+            ),
+            ("jira_ssl_verify", "JIRA_SSL_VERIFY", str(jira_ssl_verify).lower()),
+            ("jira_projects_filter", "JIRA_PROJECTS_FILTER", jira_projects_filter),
         ):
-            logger.warning(
-                "TLS certificate configured but transport is 'stdio'; the "
-                "options are ignored because stdio has no network listener."
-            )
-    else:
-        final_ssl_certfile = resolve_tls_path(
-            "MCP_SSL_CERTFILE", "--ssl-certfile", tls_cli_certfile
-        )
-        final_ssl_keyfile = resolve_tls_path(
-            "MCP_SSL_KEYFILE", "--ssl-keyfile", tls_cli_keyfile
-        )
-
-        # A half-configured listener fails obscurely deep in uvicorn startup,
-        # so require both or neither and fail fast with a clear message.
-        if bool(final_ssl_certfile) != bool(final_ssl_keyfile):
-            logger.error(
-                "--ssl-certfile and --ssl-keyfile (env MCP_SSL_CERTFILE / "
-                "MCP_SSL_KEYFILE) must be provided together."
-            )
-            sys.exit(1)
-        final_ssl_enabled = bool(final_ssl_certfile) and bool(final_ssl_keyfile)
-        # The OS trust store injection replaces ssl.SSLContext globally with
-        # truststore's client-side-only context, whose post-handshake
-        # peer-cert verification rejects every INBOUND TLS connection (a
-        # server's peer sends no certificate). uvicorn builds its listener
-        # context from ssl.SSLContext, so the two features cannot coexist in
-        # one process; fail fast with the remediation rather than serving a
-        # listener that resets every connection. This is a static
-        # incompatibility, so check it before the per-deployment file checks.
-        if final_ssl_enabled and _TRUSTSTORE_INJECTED:
-            logger.error(
-                "The HTTPS listener (--ssl-certfile/--ssl-keyfile) cannot be "
-                "used while the OS trust store is injected. Set "
-                "MCP_ATLASSIAN_USE_SYSTEM_TRUSTSTORE=false as a process "
-                "environment variable or in the default .env file (--env-file "
-                "is loaded too late to affect trust store injection). Outbound "
-                "SSL verification then uses the bundled certifi CAs; for a "
-                "private CA set both REQUESTS_CA_BUNDLE and SSL_CERT_FILE "
-                "(see the HTTP transport docs)."
-            )
-            sys.exit(1)
-        # Neither source is existence-checked at parse time (click must not
-        # reject paths that stdio would ignore), so check the selected values
-        # here: a missing file fails fast with a clear message instead of an
-        # opaque uvicorn error after the listener log line.
-        if final_ssl_certfile and not os.path.isfile(final_ssl_certfile):
-            logger.error(
-                "TLS certificate file not found or not a regular file: "
-                f"{final_ssl_certfile!r}"
-            )
-            sys.exit(1)
-        if final_ssl_keyfile and not os.path.isfile(final_ssl_keyfile):
-            logger.error(
-                "TLS private key file not found or not a regular file: "
-                f"{final_ssl_keyfile!r}"
-            )
-            sys.exit(1)
-        if final_ssl_certfile and final_ssl_keyfile:
-            _preflight_tls_certificates(final_ssl_certfile, final_ssl_keyfile)
-    logger.debug(f"Final TLS for HTTP listener: enabled={final_ssl_enabled}")
-
-    # Set env vars for downstream config
-    if click_ctx and was_option_provided(click_ctx, "enabled_tools"):
-        os.environ["ENABLED_TOOLS"] = enabled_tools
-    if click_ctx and was_option_provided(click_ctx, "toolsets"):
-        os.environ["TOOLSETS"] = toolsets
-    if click_ctx and was_option_provided(click_ctx, "confluence_url"):
-        os.environ["CONFLUENCE_URL"] = confluence_url
-    if click_ctx and was_option_provided(click_ctx, "confluence_username"):
-        os.environ["CONFLUENCE_USERNAME"] = confluence_username
-    if click_ctx and was_option_provided(click_ctx, "confluence_token"):
-        os.environ["CONFLUENCE_API_TOKEN"] = confluence_token
-    if click_ctx and was_option_provided(click_ctx, "confluence_personal_token"):
-        os.environ["CONFLUENCE_PERSONAL_TOKEN"] = confluence_personal_token
-    if click_ctx and was_option_provided(click_ctx, "jira_url"):
-        os.environ["JIRA_URL"] = jira_url
-    if click_ctx and was_option_provided(click_ctx, "jira_username"):
-        os.environ["JIRA_USERNAME"] = jira_username
-    if click_ctx and was_option_provided(click_ctx, "jira_token"):
-        os.environ["JIRA_API_TOKEN"] = jira_token
-    if click_ctx and was_option_provided(click_ctx, "jira_personal_token"):
-        os.environ["JIRA_PERSONAL_TOKEN"] = jira_personal_token
-    if click_ctx and was_option_provided(click_ctx, "oauth_client_id"):
-        os.environ["ATLASSIAN_OAUTH_CLIENT_ID"] = oauth_client_id
-    if click_ctx and was_option_provided(click_ctx, "oauth_client_secret"):
-        os.environ["ATLASSIAN_OAUTH_CLIENT_SECRET"] = oauth_client_secret
-    if click_ctx and was_option_provided(click_ctx, "oauth_redirect_uri"):
-        os.environ["ATLASSIAN_OAUTH_REDIRECT_URI"] = oauth_redirect_uri
-    if click_ctx and was_option_provided(click_ctx, "oauth_scope"):
-        os.environ["ATLASSIAN_OAUTH_SCOPE"] = oauth_scope
-    if click_ctx and was_option_provided(click_ctx, "oauth_cloud_id"):
-        os.environ["ATLASSIAN_OAUTH_CLOUD_ID"] = oauth_cloud_id
-    if click_ctx and was_option_provided(click_ctx, "oauth_access_token"):
-        os.environ["ATLASSIAN_OAUTH_ACCESS_TOKEN"] = oauth_access_token
-    if click_ctx and was_option_provided(click_ctx, "read_only"):
-        os.environ["READ_ONLY_MODE"] = str(read_only).lower()
-    if click_ctx and was_option_provided(click_ctx, "confluence_ssl_verify"):
-        os.environ["CONFLUENCE_SSL_VERIFY"] = str(confluence_ssl_verify).lower()
-    if click_ctx and was_option_provided(click_ctx, "confluence_spaces_filter"):
-        os.environ["CONFLUENCE_SPACES_FILTER"] = confluence_spaces_filter
-    if click_ctx and was_option_provided(click_ctx, "jira_ssl_verify"):
-        os.environ["JIRA_SSL_VERIFY"] = str(jira_ssl_verify).lower()
-    if click_ctx and was_option_provided(click_ctx, "jira_projects_filter"):
-        os.environ["JIRA_PROJECTS_FILTER"] = jira_projects_filter
+            if _option_provided(click_ctx, option):
+                os.environ[variable] = value
 
     from mcp_atlassian.utils.io import configure_file_root_for_transport
 

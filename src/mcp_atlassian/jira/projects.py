@@ -1,6 +1,8 @@
 """Module for Jira project operations."""
 
 import logging
+from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from ..models import JiraProject
@@ -11,6 +13,64 @@ from .client import JiraClient
 from .protocols import SearchOperationsProto
 
 logger = logging.getLogger("mcp-jira")
+
+
+def _alternate_issue_types(meta: dict[str, Any]) -> list[Any]:
+    """Read the Cloud issueTypes array or the older nested projects response."""
+    issue_types = meta.get("issueTypes")
+    if isinstance(issue_types, list) and issue_types:
+        return issue_types
+    projects = meta.get("projects")
+    if isinstance(projects, list) and projects and isinstance(projects[0], dict):
+        issue_types = projects[0].get("issuetypes")
+        if isinstance(issue_types, list):
+            return issue_types
+    return []
+
+
+def _alternate_create_fields(meta: dict[str, Any]) -> list[Any]:
+    """Read field lists and legacy Jira field-ID mappings."""
+    fields = meta.get("fields")
+    if isinstance(fields, list):
+        return fields
+    if isinstance(fields, dict):
+        return [
+            {"fieldId": field_id, **field_data}
+            for field_id, field_data in fields.items()
+            if isinstance(field_data, dict)
+        ]
+    return []
+
+
+def _collect_create_metadata(
+    fetch_page: Callable[..., Any],
+    alternate_entries: Callable[[dict[str, Any]], list[Any]],
+    unexpected_type_message: str,
+) -> list[dict[str, Any]]:
+    """Collect create metadata across Jira versions, including unpaged responses."""
+    items: list[dict[str, Any]] = []
+    start = 0
+    while True:
+        meta = fetch_page(start=start, limit=50)
+        if not isinstance(meta, dict):
+            msg = f"{unexpected_type_message}: {type(meta)}"
+            logger.error(msg)
+            raise TypeError(msg)
+
+        entries = meta.get("values")
+        if not isinstance(entries, list) or not entries:
+            entries = alternate_entries(meta)
+        items.extend(entry for entry in entries if isinstance(entry, dict))
+        # Jira's offset counts rows, including any malformed entries we skip.
+        start += len(entries)
+        total = meta.get("total")
+        if (
+            not entries
+            or meta.get("isLast") is True
+            or not isinstance(total, int)
+            or start >= total
+        ):
+            return items
 
 
 class ProjectsMixin(JiraClient, SearchOperationsProto):
@@ -322,53 +382,11 @@ class ProjectsMixin(JiraClient, SearchOperationsProto):
             List of issue type data dictionaries
         """
         try:
-            issue_types: list[dict[str, Any]] = []
-            start_at = 0
-            page_size = 50
-
-            while True:
-                meta = self.jira.issue_createmeta_issuetypes(
-                    project=project_key,
-                    start=start_at,
-                    limit=page_size,
-                )
-                if not isinstance(meta, dict):
-                    msg = (
-                        "Unexpected return value type from "
-                        f"`jira.issue_createmeta_issuetypes`: {type(meta)}"
-                    )
-                    logger.error(msg)
-                    raise TypeError(msg)
-
-                # Jira uses both keys across Cloud and Server/DC versions.
-                page = meta.get("values", [])
-                if not isinstance(page, list) or not page:
-                    page = meta.get("issueTypes", [])
-
-                if not isinstance(page, list) or not page:
-                    # Fallback for the legacy, non-paginated response format.
-                    projects = meta.get("projects", [])
-                    if isinstance(projects, list) and projects:
-                        first_project = projects[0]
-                        if isinstance(first_project, dict):
-                            page = first_project.get("issuetypes", [])
-
-                if not isinstance(page, list):
-                    page = []
-                issue_types.extend(item for item in page if isinstance(item, dict))
-
-                total = meta.get("total")
-                start_at += len(page)
-                if (
-                    not page
-                    or meta.get("isLast") is True
-                    or not isinstance(total, int)
-                    or start_at >= total
-                ):
-                    break
-
-            return issue_types
-
+            return _collect_create_metadata(
+                partial(self.jira.issue_createmeta_issuetypes, project=project_key),
+                _alternate_issue_types,
+                "Unexpected return value type from `jira.issue_createmeta_issuetypes`",
+            )
         except Exception as e:
             logger.error(
                 f"Error getting issue types for project {project_key}: {str(e)}"
@@ -392,52 +410,15 @@ class ProjectsMixin(JiraClient, SearchOperationsProto):
             schema, etc.
         """
         try:
-            fields: list[dict[str, Any]] = []
-            start_at = 0
-            page_size = 50
-
-            while True:
-                meta = self.jira.issue_createmeta_fieldtypes(
+            return _collect_create_metadata(
+                partial(
+                    self.jira.issue_createmeta_fieldtypes,
                     project=path_segment(project_key),
                     issue_type_id=path_segment(issue_type_id),
-                    start=start_at,
-                    limit=page_size,
-                )
-                if not isinstance(meta, dict):
-                    msg = (
-                        "Unexpected return type from "
-                        f"issue_createmeta_fieldtypes: {type(meta)}"
-                    )
-                    logger.error(msg)
-                    raise TypeError(msg)
-
-                page = meta.get("values", [])
-                if not isinstance(page, list) or not page:
-                    legacy_fields = meta.get("fields", [])
-                    if isinstance(legacy_fields, dict):
-                        page = [
-                            {"fieldId": field_id, **field_data}
-                            for field_id, field_data in legacy_fields.items()
-                            if isinstance(field_data, dict)
-                        ]
-                    elif isinstance(legacy_fields, list):
-                        page = legacy_fields
-                    else:
-                        page = []
-
-                fields.extend(item for item in page if isinstance(item, dict))
-
-                total = meta.get("total")
-                start_at += len(page)
-                if (
-                    not page
-                    or meta.get("isLast") is True
-                    or not isinstance(total, int)
-                    or start_at >= total
-                ):
-                    break
-
-            return fields
+                ),
+                _alternate_create_fields,
+                "Unexpected return type from issue_createmeta_fieldtypes",
+            )
         except Exception as e:
             logger.error(
                 f"Error getting create fields for {project_key}/{issue_type_id}: {e}"

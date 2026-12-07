@@ -1,7 +1,7 @@
 """Unit tests for the CommentsMixin class."""
 
 import json
-from typing import Any
+from typing import Any, cast
 from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -67,6 +67,29 @@ def comments_mixin_dc():
 
 class TestCommentsMixin:
     """Tests for the CommentsMixin class."""
+
+    @pytest.mark.parametrize("method", ["get_page_comments", "get_inline_comments"])
+    def test_dc_read_keeps_response_body_unchanged(
+        self, comments_mixin_dc: CommentsMixin, method: str
+    ) -> None:
+        """Rendering must leave the SDK's nested response available for later reads."""
+        source = {"value": "<p>Original</p>", "representation": "view"}
+        comment: dict[str, Any] = {
+            "id": "12",
+            "body": {"view": source},
+            "extensions": {"location": "inline"},
+        }
+        client = cast(MagicMock, comments_mixin_dc.confluence)
+        client.get_page_by_id.return_value = {"space": {"key": "DOC"}}
+        client.get_page_comments.return_value = {"results": [comment]}
+
+        result = getattr(comments_mixin_dc, method)("1")
+
+        assert result[0].body == "Processed Markdown"
+        assert comment["body"]["view"] == {
+            "value": "<p>Original</p>",
+            "representation": "view",
+        }
 
     def test_get_page_comments_success(self, comments_mixin):
         """Test get_page_comments with success response."""
@@ -1344,7 +1367,9 @@ async def _call_get_comments_tool(fetcher: CommentsMixin) -> list[dict]:
     ):
         async with Client(transport=FastMCPTransport(mcp)) as client:
             result = await client.call_tool("get_comments", {"page_id": "1"})
-    return json.loads(result.content[0].text)
+    comments = json.loads(result.content[0].text)
+    assert isinstance(comments, list)
+    return comments
 
 
 @pytest.mark.anyio
