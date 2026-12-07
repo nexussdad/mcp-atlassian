@@ -1,0 +1,102 @@
+name: Portable MCP Atlassian
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'uv.lock'
+      - 'pyproject.toml'
+      - 'scripts/portable/**'
+      - 'scripts/compat/**'
+      - 'packaging/npm/**'
+      - '.github/workflows/portable-build.yml'
+  push:
+    tags: ['portable-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # dukpy in the upstream WPAD extra has no Windows ARM64 wheel.
+        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-22.04"]' || '["ubuntu-22.04","ubuntu-24.04-arm","macos-15-intel","macos-15","windows-2022"]') }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: sooperset/mcp-atlassian
+          ref: 29518e3a438c1f92ad71bd78e7f02bdd0d3ee06c
+          path: .portable-upstream
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install the locked application and freezer
+        run: |
+          uv sync --locked --no-dev --no-editable --extra wpad --python 3.12
+          uv pip install --python .venv -r scripts/portable/build-requirements.txt
+      - name: Build the executable
+        run: uv run --no-sync python -m PyInstaller --noconfirm --distpath portable-out scripts/portable/mcp-atlassian.spec
+      - name: Compare the executable's MCP contract against upstream
+        run: |
+          exe=(portable-out/mcp-atlassian-*)
+          "${exe[0]}" --help
+          uv run --no-sync python scripts/compat/verify.py --baseline .portable-upstream --candidate-command "$PWD/${exe[0]}"
+      - name: Package the executable for Node clients
+        run: |
+          exe=(portable-out/mcp-atlassian-*)
+          version="$(uv run --no-sync python scripts/portable/npm-version.py)"
+          npm ci --prefix packaging/npm
+          node packaging/npm/pack.mjs "${exe[0]}" portable-out "$version"
+          archive=(portable-out/*.tgz)
+          npm exec --yes --package "./${archive[0]}" -- mcp-atlassian --version
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: portable-${{ matrix.runner }}
+          path: portable-out/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'portable-v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: portable-*
+          path: portable-out
+          merge-multiple: true
+      - name: Publish checksums, executables and npm tarballs
+        working-directory: portable-out
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Reject incomplete/duplicate architecture builds before publishing.
+          for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64; do
+            name="mcp-atlassian-$platform"
+            exe="$name"
+            if [[ "$platform" == win32-* ]]; then exe="$name.exe"; fi
+            test -s "$exe" && test -s "$name.tgz" || exit 1
+          done
+          sha256sum mcp-atlassian-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"

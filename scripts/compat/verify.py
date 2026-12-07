@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""Compare the public stdio MCP contract of two checkouts with the same SDK.
+"""Compare the public MCP contract of two checkouts with the same SDK.
 
 Run with the upstream locked Python environment. Both source trees must
 contain src/mcp_atlassian. Pass --candidate-command with its arguments last
 to test a standalone executable or another launcher instead. Tool order is
 ignored. Each tools/list entry, observed call result, and fixture request
-is compared. Cloud discovery does not use a live tenant.
+is compared. Cloud discovery does not use a live tenant. Pass --http to run the
+DC probes over stateful and stateless Streamable HTTP and legacy SSE instead.
+HTTP candidate commands must run on the local host and accept the upstream CLI.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import difflib
 import json
 import os
+import socket
 import sys
 import tempfile
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -26,7 +30,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import anyio
 from mcp import ClientSession, StdioServerParameters
+from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
 
 JIRA_KEY = "OPS"
 PAGE_ID = "42"
@@ -178,6 +184,61 @@ async def listed(
             return entries
 
 
+@asynccontextmanager
+async def http_streams(
+    command: list[str], env: dict[str, str], work: Path, mode: str
+) -> AsyncIterator[tuple[Any, ...]]:
+    """Yield SDK streams to a new stateful, stateless or SSE listener."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    host = "127.0.0.1"
+    transport = "sse" if mode == "sse" else "streamable-http"
+    args = [*command, "--transport", transport, "--host", host, "--port", str(port)]
+    if mode == "stateless":
+        args.append("--stateless")
+    env = {
+        **env,
+        "ALLOW_GLOBAL_CRED_FALLBACK": "true",
+        "MCP_ATLASSIAN_FILES_DIR": str(work / "files"),
+    }
+    with tempfile.TemporaryFile() as log:
+        proc = await asyncio.create_subprocess_exec(
+            *args, env=env, cwd=work, stdout=log, stderr=asyncio.subprocess.STDOUT
+        )
+        try:
+            while proc.returncode is None:
+                try:
+                    _, stream = await asyncio.open_connection(host, port)
+                except ConnectionRefusedError:
+                    await asyncio.sleep(0.1)
+                    continue
+                stream.close()
+                await stream.wait_closed()
+                break
+            else:
+                log.seek(0)
+                msg = f"MCP listener exited {proc.returncode}\n" + log.read().decode(
+                    errors="replace"
+                )
+                raise RuntimeError(msg)
+            base = f"http://{host}:{port}"
+            if mode == "sse":
+                async with sse_client(base + "/sse") as streams:
+                    yield streams
+            else:
+                async with streamable_http_client(base + "/mcp") as http:
+                    yield http
+        finally:
+            if proc.returncode is None:
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=10)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+
+
 async def snapshot(
     command: list[str],
     source: Path | None,
@@ -185,6 +246,7 @@ async def snapshot(
     url: str,
     fixture: Fixture,
     work: Path,
+    transport: str = "stdio",
 ) -> dict[str, Any]:
     fixture.labels = ["existing"]
     fixture.requests.clear()
@@ -221,8 +283,13 @@ async def snapshot(
         command=command[0], args=command[1:], env=env, cwd=work
     )
     with anyio.fail_after(120):
-        async with stdio_client(parameters) as streams:
-            async with ClientSession(*streams) as session:
+        connection = (
+            stdio_client(parameters)
+            if transport == "stdio"
+            else http_streams(command, env, work, transport)
+        )
+        async with connection as streams:
+            async with ClientSession(streams[0], streams[1]) as session:
                 init = await session.initialize()
                 caps = init.capabilities
                 tools = await listed(session.list_tools, "tools")
@@ -236,6 +303,14 @@ async def snapshot(
                     ),
                     "tools": {tool["name"]: tool for tool in tools},
                 }
+                if transport != "stdio":
+                    await session.send_ping()
+                    result["initialize"] = init.model_dump(mode="json", by_alias=True)
+                if transport in ("stateful", "stateless"):
+                    has_session = bool(streams[2]())
+                    if has_session != (transport == "stateful"):
+                        raise ValueError("Unexpected Streamable HTTP session mode")
+                    result["has_session_id"] = has_session
                 if caps.resources:
                     result["resources"] = await listed(
                         session.list_resources, "resources"
@@ -280,6 +355,9 @@ def check_equal(profile: str, expected: dict[str, Any], actual: dict[str, Any]) 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", required=True, type=Path)
+    parser.add_argument(
+        "--http", action="store_true", help="Compare DC HTTP transports"
+    )
     candidate = parser.add_mutually_exclusive_group(required=True)
     candidate.add_argument("--candidate", type=Path)
     candidate.add_argument("--candidate-command", nargs=argparse.REMAINDER)
@@ -290,9 +368,16 @@ async def main() -> None:
     with tempfile.TemporaryDirectory() as temp, local_fixture() as (url, fixture):
         work = Path(temp)
         names: dict[str, set[str]] = {}
-        for profile in ["cloud", "dc", "read-only"]:
+        cases = (
+            ["stateful", "stateless", "sse"]
+            if args.http
+            else ["cloud", "dc", "read-only"]
+        )
+        for case in cases:
+            profile = "dc" if args.http else case
+            transport = case if args.http else "stdio"
             expected = await snapshot(
-                launch, args.baseline, profile, url, fixture, work
+                launch, args.baseline, profile, url, fixture, work, transport
             )
             actual = await snapshot(
                 args.candidate_command or launch,
@@ -301,11 +386,12 @@ async def main() -> None:
                 url,
                 fixture,
                 work,
+                transport,
             )
-            check_equal(profile, expected, actual)
+            check_equal(case, expected, actual)
             names[profile] = set(actual["tools"])
             print(
-                f"{profile}: {len(actual['tools'])} tools, "
+                f"{case}: {len(actual['tools'])} tools, "
                 f"{len(actual.get('prompts', []))} prompts, "
                 f"{len(actual.get('resources', []))} resources, "
                 f"{len(actual.get('templates', []))} resource templates, "
@@ -313,7 +399,8 @@ async def main() -> None:
                 flush=True,
             )
 
-        print("Cloud-only tools:", ", ".join(sorted(names["cloud"] - names["dc"])))
+        if not args.http:
+            print("Cloud-only tools:", ", ".join(sorted(names["cloud"] - names["dc"])))
 
 
 if __name__ == "__main__":

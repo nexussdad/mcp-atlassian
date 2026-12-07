@@ -1,5 +1,7 @@
 # MCP Atlassian
 
+自部署用户可从[本分支的安装与兼容性说明](docs/portable.zh-CN.md)选择单文件、Node.js MCP 客户端、源码或 Docker 部署方式。
+
 ![PyPI Version](https://img.shields.io/pypi/v/mcp-atlassian)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/mcp-atlassian)
 ![PePy - Total Downloads](https://static.pepy.tech/personalized-badge/mcp-atlassian?period=total&units=international_system&left_color=grey&right_color=blue&left_text=Total%20Downloads)
