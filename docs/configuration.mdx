@@ -6,18 +6,20 @@ The CLI reads a dotenv file from the working directory or from `--env-file`. Val
 
 | Variable | Purpose |
 | --- | --- |
-| `JIRA_URL`, `CONFLUENCE_URL` | Include the application's context path. |
-| `JIRA_DEPLOYMENT`, `CONFLUENCE_DEPLOYMENT` | Explicitly set `cloud` or `data-center` for custom hosts. |
+| `JIRA_URL`, `CONFLUENCE_URL`, `BITBUCKET_URL` | Include the application's context path. Each URL enables its product. |
+| `JIRA_DEPLOYMENT`, `CONFLUENCE_DEPLOYMENT`, `BITBUCKET_DEPLOYMENT` | Explicitly set `cloud` or `data-center` for custom hosts. |
 | `READ_ONLY_MODE` | Removes write tools from discovery and invocation. |
-| `ENABLED_TOOLS`, `TOOLSETS` | Comma-separated names or upstream groups. Both restrictions apply. |
+| `ENABLED_TOOLS`, `TOOLSETS` | Comma-separated tool names or toolsets. Both restrictions apply. |
 | `JIRA_PROJECTS_FILTER`, `CONFLUENCE_SPACES_FILTER` | Restrict which projects or spaces tools may access. |
+| `BITBUCKET_PROJECTS_FILTER`, `BITBUCKET_WORKSPACES_FILTER` | Limit Bitbucket Data Center projects or Cloud workspaces. |
+| `BITBUCKET_REPOSITORIES_FILTER` | Limit Bitbucket to comma-separated `PROJECT/repo` or `workspace/repo` pairs. |
 | `JIRA_INTERNAL_ONLY_PROJECTS` | Require explicitly private JSM notes on configured projects. |
 | `MCP_ATLASSIAN_FILES_DIR` | Root for server-side attachment paths and Confluence `content_file`. Defaults to the working directory for stdio and `~/.mcp-atlassian/files` for HTTP. |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | Outbound proxy settings, with service-specific overrides such as `JIRA_HTTPS_PROXY`. |
-| `SOCKS_PROXY`, `JIRA_SOCKS_PROXY`, `CONFLUENCE_SOCKS_PROXY` | Explicit SOCKS proxies. |
-| `ATLASSIAN_PROXY_WPAD_ENABLE`, `ATLASSIAN_PROXY_WPAD_URL` | Enable PAC routing and select its configuration URL. Defaults to `http://wpad/wpad.dat` when enabled. `JIRA_PROXY_WPAD_*` and `CONFLUENCE_PROXY_WPAD_*` override the shared settings. Explicit proxies take precedence, and `NO_PROXY` applies. |
+| `SOCKS_PROXY`, `JIRA_SOCKS_PROXY`, `CONFLUENCE_SOCKS_PROXY`, `BITBUCKET_SOCKS_PROXY` | Explicit SOCKS proxies. |
+| `ATLASSIAN_PROXY_WPAD_ENABLE`, `ATLASSIAN_PROXY_WPAD_URL` | Enable PAC routing and select its configuration URL. Defaults to `http://wpad/wpad.dat` when enabled. Product-specific `*_PROXY_WPAD_*` variables override the shared settings. Explicit proxies take precedence, and `NO_PROXY` applies. |
 | `MCP_ALLOWED_URL_DOMAINS` | Comma-separated hostname suffixes for destinations selected by HTTP clients or trusted proxy headers. |
-| `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE` | Additional CA bundle for self-hosted Jira and Confluence. |
-| `JIRA_CLIENT_CERT`, `JIRA_CLIENT_KEY` | Jira client certificate and key. The matching Confluence variables use `CONFLUENCE_`. |
+| `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE` | Additional CA bundle for self-hosted services. |
+| `JIRA_CLIENT_CERT`, `JIRA_CLIENT_KEY` | Jira client certificate and key. Confluence and Bitbucket use their respective prefixes. |
 
 For HTTP, set `TRANSPORT`, `HOST`, `PORT`, and optionally `STREAMABLE_HTTP_PATH`. [HTTP transport](http-transport.mdx)

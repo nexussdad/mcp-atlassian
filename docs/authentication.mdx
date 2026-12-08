@@ -8,7 +8,11 @@ Server/Data Center accepts a personal access token with `JIRA_PERSONAL_TOKEN` or
 
 Set `*_PERSONAL_TOKEN_COMMAND` or `*_API_TOKEN_COMMAND` when a password manager should provide a token on demand. Configure these commands in the server environment. They run with the server account.
 
+Bitbucket Data Center accepts `BITBUCKET_PERSONAL_TOKEN`. Bitbucket Cloud accepts `BITBUCKET_USERNAME` with `BITBUCKET_API_TOKEN`. Both accept `BITBUCKET_ACCESS_TOKEN` for bearer authentication, with `BITBUCKET_ACCESS_TOKEN_COMMAND` available for a password manager. [Bitbucket configuration](bitbucket.mdx)
+
 ## OAuth
+
+The Atlassian OAuth setup and HTTP OAuth proxy handle Jira and Confluence. Use a Bitbucket credential from the preceding section for the Bitbucket tools.
 
 For Data Center, set the configured instance URL and a product-specific `*_OAUTH_ACCESS_TOKEN`. For Cloud, set `ATLASSIAN_OAUTH_ACCESS_TOKEN` and `ATLASSIAN_OAUTH_CLOUD_ID` to route requests through the Atlassian OAuth API gateway.
 

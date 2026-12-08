@@ -1,9 +1,9 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { createHash } from "node:crypto";
-import { cloudHostname, truthy, type Product } from "./auth.js";
+import { productCloudHostname, truthy, type Product } from "./auth.js";
 import { clientServiceUrl } from "./request-urls.js";
 
-const products: Product[] = ["JIRA", "CONFLUENCE"];
+const products: Product[] = ["JIRA", "CONFLUENCE", "BITBUCKET"];
 const one = (headers: IncomingHttpHeaders, name: string) => {
   const value = headers[name];
   return typeof value === "string" ? value : undefined;
@@ -27,7 +27,8 @@ export function requestConfig(base: NodeJS.ProcessEnv, headers: IncomingHttpHead
   const cloudId = ignored ? undefined : one(headers, "x-atlassian-cloud-id");
   if (cloudId !== undefined && !/^[A-Za-z0-9-]+$/.test(cloudId)) throw new Error("Invalid X-Atlassian-Cloud-Id header.");
   const pat = (product: Product) => ignored ? undefined : one(headers, `x-atlassian-${product.toLowerCase()}-personal-token`);
-  const explicit = credential || products.some(product => pat(product));
+  const bitbucketToken = ignored ? undefined : one(headers, "x-atlassian-bitbucket-access-token");
+  const explicit = credential || bitbucketToken || products.some(product => pat(product));
   const env: NodeJS.ProcessEnv = { ...base };
   const hash = createHash("sha256");
   const external = truthy(base.ATLASSIAN_EXTERNAL_AUTH_ENABLE);
@@ -39,18 +40,22 @@ export function requestConfig(base: NodeJS.ProcessEnv, headers: IncomingHttpHead
     if (explicit && cloudId) env.ATLASSIAN_OAUTH_CLOUD_ID = cloudId;
   }
   for (const product of products) {
+    const bitbucket = product === "BITBUCKET";
     const token = pat(product);
+    const productScheme = bitbucket ? undefined : scheme;
+    const productCredential = bitbucket ? bitbucketToken : credential;
     const configured = base[product + "_URL"];
     const supplied = one(headers, `x-atlassian-${product.toLowerCase()}-url`);
     if (explicit || external) for (const key of ["_PERSONAL_TOKEN", "_API_TOKEN", "_API_TOKEN_COMMAND", "_PERSONAL_TOKEN_COMMAND",
-      "_OAUTH_ACCESS_TOKEN", "_OAUTH_TOKEN_FILE", "_CUSTOM_HEADERS"]) delete env[product + key];
-    if (explicit && !token && !credential) {
+      "_ACCESS_TOKEN", "_ACCESS_TOKEN_COMMAND", "_OAUTH_ACCESS_TOKEN", "_OAUTH_TOKEN_FILE", "_CUSTOM_HEADERS"]) delete env[product + key];
+    if (explicit && !token && !productCredential) {
       delete env[product + "_URL"];
       continue;
     }
-    const headerPat = token && !scheme;
-    const selected = supplied && (headerPat || (!configured && external && !credential))
-      ? clientServiceUrl(supplied, configured, base.MCP_ALLOWED_URL_DOMAINS, !headerPat) : undefined;
+    const headerPat = token && !productScheme;
+    const personalDestination = Boolean(headerPat || bitbucket && productCredential);
+    const selected = supplied && (personalDestination || (!configured && external && !productCredential))
+      ? clientServiceUrl(supplied, configured, base.MCP_ALLOWED_URL_DOMAINS, !personalDestination) : undefined;
     const url = selected?.url ?? configured;
     if (!url) continue;
     env[product + "_URL"] = url;
@@ -59,19 +64,22 @@ export function requestConfig(base: NodeJS.ProcessEnv, headers: IncomingHttpHead
       for (const key of ["_CLIENT_CERT", "_CLIENT_KEY", "_CLIENT_KEY_PASSWORD"]) delete env[product + key];
       if (!selected.allowPrivate) env[product + "_SSL_VERIFY"] = "true";
     }
-    const cloud = base[product + "_DEPLOYMENT"] ? base[product + "_DEPLOYMENT"] === "cloud" : cloudHostname(new URL(url).hostname);
-    if (scheme === "basic" && basic) {
+    const cloud = base[product + "_DEPLOYMENT"] ? base[product + "_DEPLOYMENT"] === "cloud" : productCloudHostname(product, new URL(url).hostname);
+    if (bitbucket && productCredential) {
+      if (token) throw new Error("Provide one Bitbucket credential header.");
+      env.BITBUCKET_ACCESS_TOKEN = productCredential;
+    } else if (productScheme === "basic" && basic) {
       env[product + "_USERNAME"] = basic.user;
       env[product + "_API_TOKEN"] = basic.token;
-    } else if (headerPat || scheme === "token" || scheme === "bearer" && !cloud && !cloudId &&
+    } else if (headerPat || productScheme === "token" || productScheme === "bearer" && !cloud && !cloudId &&
       !base[product + "_OAUTH_CLIENT_ID"] && !base.ATLASSIAN_OAUTH_CLIENT_ID) {
       if (cloud) throw new Error("Atlassian PAT authentication requires Data Center.");
-      env[product + "_PERSONAL_TOKEN"] = scheme ? credential : token;
-    } else if (scheme === "bearer") {
+      env[product + "_PERSONAL_TOKEN"] = productScheme ? productCredential : token;
+    } else if (productScheme === "bearer") {
       if (cloud && cloudId) env.ATLASSIAN_OAUTH_CLOUD_ID = cloudId;
-      env[product + "_OAUTH_ACCESS_TOKEN"] = credential;
+      env[product + "_OAUTH_ACCESS_TOKEN"] = productCredential;
     }
-    hash.update(JSON.stringify([product, url, token, scheme, credential, cloudId]));
+    hash.update(JSON.stringify([product, url, token, productScheme, productCredential, cloudId]));
     const allow = (base[product + "_PASSTHROUGH_HEADERS"] ?? "").split(",").map(name => name.trim().toLowerCase());
     if (!allow.some(Boolean) || selected?.dynamic && !selected.allowPrivate) continue;
     const extras = new Headers();

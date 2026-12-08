@@ -75,7 +75,8 @@ function checkOrigin(req: IncomingMessage, res: ServerResponse, options: HttpOpt
       !(isLoopback(requested.hostname) && origin === requested.origin)) return false;
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Origin", origin);
-  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, MCP-Protocol-Version, Mcp-Session-Id, Accept");
+  res.setHeader("Access-Control-Allow-Headers", ["Authorization", "Content-Type", "MCP-Protocol-Version", "Mcp-Session-Id", "Accept",
+    "X-Atlassian-Bitbucket-Personal-Token", "X-Atlassian-Bitbucket-Access-Token", "X-Atlassian-Bitbucket-Url"].join(", "));
   res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
   return true;
 }

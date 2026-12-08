@@ -9,11 +9,13 @@ import { Api, basic, type RequestDispatcher } from "./core.js";
 import { bypassProxy, pacDispatcher } from "./pac.js";
 import { guardedLookup } from "./request-urls.js";
 
-export type Product = "JIRA" | "CONFLUENCE";
+export type Product = "JIRA" | "CONFLUENCE" | "BITBUCKET";
 const execute = promisify(exec);
 const cloudSuffixes = ["atlassian.net", "jira.com", "jira-dev.com", "atlassian.com", "atlassian-us-gov.net", "atlassian-us-gov-mod.net"];
 export const truthy = (v?: string): boolean => /^(1|true|yes|on)$/i.test(v?.trim() ?? "");
 export const cloudHostname = (host: string) => cloudSuffixes.some(name => host.replace(/\.$/, "") === name || host.replace(/\.$/, "").endsWith("." + name));
+export const productCloudHostname = (product: Product, host: string) => product === "BITBUCKET"
+  ? ["bitbucket.org", "api.bitbucket.org"].includes(host.replace(/\.$/, "")) : cloudHostname(host);
 
 interface Service {
   cloud: boolean;
@@ -115,6 +117,20 @@ function fromCommand(command: string, timeout: number): () => Promise<string> {
   };
 }
 
+function bitbucketApiUrl(url: URL, cloud: boolean) {
+  const path = url.pathname.replace(/\/+$/, "");
+  if (productCloudHostname("BITBUCKET", url.hostname)) {
+    if (!cloud || (path && path !== "/2.0") || url.port) {
+      throw new Error("Set BITBUCKET_URL to the Bitbucket Cloud site root or its /2.0 API URL.");
+    }
+    return "https://api.bitbucket.org/2.0";
+  }
+  const root = new URL(url);
+  if (cloud) root.pathname = path.endsWith("/2.0") ? path : path + "/2.0";
+  else root.pathname = /\/rest\/api\/(?:1\.0|latest)$/.test(path) ? path : path + "/rest/api/1.0";
+  return root.href;
+}
+
 export function productService(env: NodeJS.ProcessEnv, product: Product): Service | undefined {
   const base = env[product + "_URL"];
   if (!base) return;
@@ -124,15 +140,18 @@ export function productService(env: NodeJS.ProcessEnv, product: Product): Servic
   }
   const deployment = env[product + "_DEPLOYMENT"];
   if (deployment && deployment !== "cloud" && deployment !== "data-center") throw new Error(`Invalid ${product}_DEPLOYMENT.`);
-  const cloud = deployment ? deployment === "cloud" : cloudHostname(url.hostname);
+  const cloud = deployment ? deployment === "cloud" : productCloudHostname(product, url.hostname);
   if (cloud && product === "CONFLUENCE" && url.pathname === "/") url.pathname = "/wiki";
   const pat = env[product + "_PERSONAL_TOKEN"];
   const patCommand = env[product + "_PERSONAL_TOKEN_COMMAND"];
   const user = env[product + "_USERNAME"];
   const token = env[product + "_API_TOKEN"];
   const tokenCommand = env[product + "_API_TOKEN_COMMAND"];
-  const oauth = env[product + "_OAUTH_ACCESS_TOKEN"] ?? env.ATLASSIAN_OAUTH_ACCESS_TOKEN;
-  const persisted = oauth ? undefined : savedOAuth(env, product, cloud);
+  const bitbucket = product === "BITBUCKET";
+  const accessToken = bitbucket ? env.BITBUCKET_ACCESS_TOKEN : undefined;
+  const accessCommand = bitbucket ? env.BITBUCKET_ACCESS_TOKEN_COMMAND : undefined;
+  const oauth = bitbucket ? undefined : env[product + "_OAUTH_ACCESS_TOKEN"] ?? env.ATLASSIAN_OAUTH_ACCESS_TOKEN;
+  const persisted = bitbucket || oauth ? undefined : savedOAuth(env, product, cloud);
   const cloudId = env.ATLASSIAN_OAUTH_CLOUD_ID ?? persisted?.cloudId;
   const commandTime = Math.max(1, Number(env.CREDENTIAL_COMMAND_TIMEOUT) || 30) * 1000;
   let authMode: Service["authMode"];
@@ -140,9 +159,10 @@ export function productService(env: NodeJS.ProcessEnv, product: Product): Servic
   if (oauth || persisted) {
     authMode = "oauth";
     requestAuthorization = persisted?.authorize ?? (async () => "Bearer " + oauth);
-  } else if (!cloud && (pat || patCommand)) {
+  } else if (accessToken || accessCommand || !cloud && (pat || patCommand)) {
     authMode = "pat";
-    const credential = pat ? async () => pat : fromCommand(patCommand!, commandTime);
+    const bearer = accessToken || (!accessCommand ? pat : undefined);
+    const credential = bearer ? async () => bearer : fromCommand((accessCommand || patCommand)!, commandTime);
     requestAuthorization = async () => "Bearer " + await credential();
   } else if (user && (token || tokenCommand)) {
     authMode = "basic";
@@ -152,10 +172,13 @@ export function productService(env: NodeJS.ProcessEnv, product: Product): Servic
     if (truthy(env.ATLASSIAN_EXTERNAL_AUTH_ENABLE)) {
       authMode = "external";
       requestAuthorization = async () => "";
-    } else
-    throw new Error(`Set ${product} credentials for the configured URL.`);
+    } else if (bitbucket && ["streamable-http", "sse"].includes(env.TRANSPORT?.toLowerCase() ?? "") && !truthy(env.IGNORE_HEADER_AUTH)) {
+      return;
+    } else {
+      throw new Error(`Set ${product} credentials for the configured URL.`);
+    }
   }
-  let apiUrl = url.href;
+  let apiUrl = bitbucket ? bitbucketApiUrl(url, cloud) : url.href;
   if (cloud && authMode === "oauth") {
     if (!cloudId || !/^[a-zA-Z0-9-]+$/.test(cloudId)) throw new Error("Cloud OAuth requires ATLASSIAN_OAUTH_CLOUD_ID.");
     apiUrl = `https://api.atlassian.com/ex/${product.toLowerCase()}/${cloudId}${product === "CONFLUENCE" ? "/wiki" : ""}`;

@@ -8,6 +8,8 @@ For a shared service, set `MCP_HTTP_TOKEN` and send it as a bearer header. For p
 
 Per-product Data Center credentials use `X-Atlassian-Jira-Personal-Token` and `X-Atlassian-Confluence-Personal-Token`. Each can be paired with `X-Atlassian-Jira-Url` or `X-Atlassian-Confluence-Url`. The client-selected destination uses a direct connection with DNS validation. `MCP_ALLOWED_URL_DOMAINS` limits accepted hosts and allows those hosts to resolve to private network addresses.
 
+Use `X-Atlassian-Bitbucket-Personal-Token` for Data Center or `X-Atlassian-Bitbucket-Access-Token` for a Bitbucket bearer token. Both can be paired with `X-Atlassian-Bitbucket-Url` and use the same destination validation. For per-user authentication, `BITBUCKET_URL` can be configured on its own and the client supplies the token. With an explicit upstream credential, the session exposes the products for which the client supplied credentials. With a shared `MCP_HTTP_TOKEN`, requests can use configured Bitbucket credentials or provide a Bitbucket-specific header. [Bitbucket configuration](bitbucket.mdx)
+
 For browser clients behind a reverse proxy, set `MCP_PUBLIC_ORIGIN` to the proxy's public origin. `FASTMCP_HTTP_ALLOWED_HOSTS` and `FASTMCP_HTTP_ALLOWED_ORIGINS` accept JSON arrays. For HTTPS termination by the server, configure `--ssl-certfile` and `--ssl-keyfile`.
 
 The upstream passthrough environment variables work with operator-selected headers. To rely on a trusted reverse proxy for upstream credentials, set `ATLASSIAN_EXTERNAL_AUTH_ENABLE=true` and configure the product's `*_PASSTHROUGH_HEADERS` names. [Authentication](authentication.mdx)

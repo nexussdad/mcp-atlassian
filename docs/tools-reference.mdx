@@ -2,11 +2,11 @@
 title: Tool reference
 ---
 
-The tool contract is based on sooperset/mcp-atlassian v0.24.8. MCP clients can call `tools/list` for the complete schemas.
+The Jira and Confluence tool contract is based on sooperset/mcp-atlassian v0.24.8. MCP clients can call `tools/list` for the complete schemas.
 
-- Cloud · 98 tools with both products configured
-- Data Center · 96 tools with both products configured
-- Data Center read-only · 57 tools with both products configured
+- Cloud · 98 Jira and Confluence tools with both configured
+- Data Center · 96 Jira and Confluence tools with both configured
+- Data Center read-only · 57 Jira and Confluence tools with both configured
 
 ## Jira
 
@@ -115,3 +115,35 @@ The tool contract is based on sooperset/mcp-atlassian v0.24.8. MCP clients can c
 | `confluence_update_page_section` | Write | confluence_pages |
 | `confluence_upload_attachment` | Write | confluence_attachments |
 | `confluence_upload_attachments` | Write | confluence_attachments |
+
+## Bitbucket
+
+Configuring Bitbucket adds 23 Data Center or 24 Cloud tools. See [Bitbucket](bitbucket.mdx) for setup.
+
+| Tool | Access | Toolset |
+| --- | --- | --- |
+| `bitbucket_add_pull_request_comment` | Write | bitbucket_pull_requests |
+| `bitbucket_approve_pull_request` | Write | bitbucket_pull_requests |
+| `bitbucket_check_pull_request_merge` | Read (Data Center) | bitbucket_pull_requests |
+| `bitbucket_create_pull_request` | Write | bitbucket_pull_requests |
+| `bitbucket_decline_pull_request` | Write | bitbucket_pull_requests |
+| `bitbucket_get_commit` | Read | bitbucket_code |
+| `bitbucket_get_diff` | Read | bitbucket_code |
+| `bitbucket_get_file_content` | Read | bitbucket_code |
+| `bitbucket_get_merge_status` | Read (Cloud) | bitbucket_pull_requests |
+| `bitbucket_get_pull_request` | Read | bitbucket_pull_requests |
+| `bitbucket_get_pull_request_diff` | Read | bitbucket_pull_requests |
+| `bitbucket_get_repository` | Read | bitbucket_repositories |
+| `bitbucket_list_branches` | Read | bitbucket_code |
+| `bitbucket_list_commits` | Read | bitbucket_code |
+| `bitbucket_list_files` | Read | bitbucket_code |
+| `bitbucket_list_projects` | Read | bitbucket_repositories |
+| `bitbucket_list_pull_request_activity` | Read | bitbucket_pull_requests |
+| `bitbucket_list_pull_request_changes` | Read | bitbucket_pull_requests |
+| `bitbucket_list_pull_request_comments` | Read | bitbucket_pull_requests |
+| `bitbucket_list_pull_request_commits` | Read | bitbucket_pull_requests |
+| `bitbucket_list_pull_requests` | Read | bitbucket_pull_requests |
+| `bitbucket_list_repositories` | Read | bitbucket_repositories |
+| `bitbucket_list_tags` | Read | bitbucket_code |
+| `bitbucket_list_workspaces` | Read (Cloud) | bitbucket_repositories |
+| `bitbucket_merge_pull_request` | Write | bitbucket_pull_requests |

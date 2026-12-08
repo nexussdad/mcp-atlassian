@@ -2,8 +2,10 @@
 title: Compatibility
 ---
 
-The baseline is sooperset/mcp-atlassian v0.24.8 (`29518e3`). Discovery descriptions, input and output schemas, titles, and write annotations come from its MCP `tools/list` responses. On Data Center, 96 tools are visible and 57 remain in read-only mode. The two additional Cloud tools are `jira_batch_get_changelogs` and `jira_move_issue`. Some Confluence analytics, permission checks, and templates depend on Cloud API availability.
+The Jira and Confluence baseline is sooperset/mcp-atlassian v0.24.8 (`29518e3`). Discovery descriptions, input and output schemas, titles, and write annotations come from its MCP `tools/list` responses. On Data Center, 96 Jira and Confluence tools are visible and 57 remain in read-only mode. The two additional Cloud tools are `jira_batch_get_changelogs` and `jira_move_issue`. Some Confluence analytics, permission checks, and templates depend on Cloud API availability.
 
 The Node test suite checks the complete discovery contract and 101 recorded Data Center scenarios across stdio, SSE, and both Streamable HTTP modes. Eleven additional Cloud scenarios cover issue search and moves, changelogs, Confluence templates, analytics, and permissions. The fixtures compare success responses, binary media, error status, and selected REST requests with responses captured from v0.24.8. The suite runs against local Jira and Confluence fixtures with Node.js 22 or later.
 
 The runtime's validation and transport messages can have different wording. Custom fields, third-party Confluence macros, and version-specific Atlassian behavior depend on the server installation. The fixtures establish compatibility for the recorded scenarios. A live Atlassian installation requires separate verification.
+
+The optional Bitbucket integration follows the Data Center REST 1.0 and Cloud REST 2.0 APIs. Its tests exercise paginated reads, pull request operations, tool scopes, and credential isolation against local fixtures. [Bitbucket setup and toolsets](bitbucket.mdx)

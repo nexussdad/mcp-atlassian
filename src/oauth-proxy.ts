@@ -255,6 +255,7 @@ export async function oauthProxy(env: NodeJS.ProcessEnv, path: string) {
       delete active.ATLASSIAN_OAUTH_TOKEN_FILE;
       delete active.JIRA_OAUTH_ACCESS_TOKEN;
       delete active.CONFLUENCE_OAUTH_ACCESS_TOKEN;
+      delete active.BITBUCKET_URL;
       if (!cloud) for (const key of ["JIRA_URL", "CONFLUENCE_URL"]) {
         const url = active[key];
         if (url && new URL(url).origin !== source.origin) delete active[key];

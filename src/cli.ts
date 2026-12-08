@@ -17,6 +17,11 @@ const stringFlags: Record<string, string> = {
   "confluence-url": "CONFLUENCE_URL", "confluence-username": "CONFLUENCE_USERNAME",
   "confluence-token": "CONFLUENCE_API_TOKEN", "confluence-personal-token": "CONFLUENCE_PERSONAL_TOKEN",
   "confluence-spaces-filter": "CONFLUENCE_SPACES_FILTER",
+  "bitbucket-url": "BITBUCKET_URL", "bitbucket-deployment": "BITBUCKET_DEPLOYMENT",
+  "bitbucket-username": "BITBUCKET_USERNAME", "bitbucket-token": "BITBUCKET_API_TOKEN",
+  "bitbucket-personal-token": "BITBUCKET_PERSONAL_TOKEN", "bitbucket-access-token": "BITBUCKET_ACCESS_TOKEN",
+  "bitbucket-projects-filter": "BITBUCKET_PROJECTS_FILTER", "bitbucket-workspaces-filter": "BITBUCKET_WORKSPACES_FILTER",
+  "bitbucket-repositories-filter": "BITBUCKET_REPOSITORIES_FILTER",
   "enabled-tools": "ENABLED_TOOLS", toolsets: "TOOLSETS",
   "oauth-client-id": "ATLASSIAN_OAUTH_CLIENT_ID", "oauth-client-secret": "ATLASSIAN_OAUTH_CLIENT_SECRET",
   "oauth-redirect-uri": "ATLASSIAN_OAUTH_REDIRECT_URI", "oauth-scope": "ATLASSIAN_OAUTH_SCOPE",
@@ -24,8 +29,9 @@ const stringFlags: Record<string, string> = {
 };
 const boolFlags: Record<string, string> = {
   "read-only": "READ_ONLY_MODE", stateless: "STATELESS",
-  "jira-ssl-verify": "JIRA_SSL_VERIFY", "confluence-ssl-verify": "CONFLUENCE_SSL_VERIFY",
+  "jira-ssl-verify": "JIRA_SSL_VERIFY", "confluence-ssl-verify": "CONFLUENCE_SSL_VERIFY", "bitbucket-ssl-verify": "BITBUCKET_SSL_VERIFY",
 };
+const negatable = ["jira-ssl-verify", "confluence-ssl-verify", "bitbucket-ssl-verify"];
 const help = `Usage: mcp-atlassian [options]
 
   --transport stdio|streamable-http|sse    default: stdio
@@ -40,6 +46,11 @@ const help = `Usage: mcp-atlassian [options]
   --confluence-url URL --confluence-username USER --confluence-token TOKEN
   --confluence-personal-token TOKEN --confluence-spaces-filter CSV
   --[no-]confluence-ssl-verify
+  --bitbucket-url URL --bitbucket-deployment cloud|data-center
+  --bitbucket-username USER --bitbucket-token TOKEN
+  --bitbucket-personal-token TOKEN --bitbucket-access-token TOKEN
+  --bitbucket-projects-filter CSV --bitbucket-workspaces-filter CSV --bitbucket-repositories-filter CSV
+  --[no-]bitbucket-ssl-verify
   --oauth-client-id ID --oauth-client-secret SECRET --oauth-redirect-uri URL
   --oauth-scope SCOPES --oauth-cloud-id ID --oauth-access-token TOKEN
   --oauth-setup
@@ -61,7 +72,7 @@ async function main(): Promise<void> {
     options: {
       ...Object.fromEntries(Object.keys(stringFlags).map(name => [name, { type: "string" }])),
       ...Object.fromEntries(Object.keys(boolFlags).map(name => [name, { type: "boolean" }])),
-      "no-jira-ssl-verify": { type: "boolean" }, "no-confluence-ssl-verify": { type: "boolean" },
+      ...Object.fromEntries(negatable.map(name => ["no-" + name, { type: "boolean" }])),
       "env-file": { type: "string" }, "oauth-setup": { type: "boolean" },
       help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "V" },
       verbose: { type: "boolean", short: "v", multiple: true },
@@ -83,7 +94,7 @@ async function main(): Promise<void> {
     const flag = token.name;
     if (stringFlags[flag] && token.value !== undefined) env[stringFlags[flag]] = token.value;
     else if (boolFlags[flag]) env[boolFlags[flag]] = "true";
-    else if (flag === "no-jira-ssl-verify" || flag === "no-confluence-ssl-verify") env[boolFlags[flag.slice(3)]] = "false";
+    else if (flag.startsWith("no-") && negatable.includes(flag.slice(3))) env[boolFlags[flag.slice(3)]] = "false";
   }
   if (values["oauth-setup"]) {
     const { setupOAuth } = await import("./oauth.js");

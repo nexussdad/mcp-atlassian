@@ -11,6 +11,11 @@ startCommand:
       confluenceUsername: { type: string }
       confluenceApiToken: { type: string }
       confluencePersonalToken: { type: string }
+      bitbucketUrl: { type: string }
+      bitbucketUsername: { type: string }
+      bitbucketApiToken: { type: string }
+      bitbucketPersonalToken: { type: string }
+      bitbucketAccessToken: { type: string }
       readOnly: { type: boolean, default: true }
   commandFunction: |-
     (config) => {
@@ -23,6 +28,11 @@ startCommand:
         CONFLUENCE_USERNAME: config.confluenceUsername,
         CONFLUENCE_API_TOKEN: config.confluenceApiToken,
         CONFLUENCE_PERSONAL_TOKEN: config.confluencePersonalToken,
+        BITBUCKET_URL: config.bitbucketUrl,
+        BITBUCKET_USERNAME: config.bitbucketUsername,
+        BITBUCKET_API_TOKEN: config.bitbucketApiToken,
+        BITBUCKET_PERSONAL_TOKEN: config.bitbucketPersonalToken,
+        BITBUCKET_ACCESS_TOKEN: config.bitbucketAccessToken,
         READ_ONLY_MODE: String(config.readOnly ?? true)
       }).filter(([, value]) => value !== undefined));
       return { command: "node", args: ["/app/dist/cli.js"], env };

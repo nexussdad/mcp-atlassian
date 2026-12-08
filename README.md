@@ -1,18 +1,22 @@
 # MCP Atlassian for Node.js
 
-Jira and Confluence MCP server for Server/Data Center and Atlassian Cloud. Runs on Node.js 22+ with stdio, Streamable HTTP, and SSE transports. [中文安装说明](docs/installation.mdx)
+Jira, Confluence, and Bitbucket MCP server for Server/Data Center and Cloud. Runs on Node.js 22+ with stdio, Streamable HTTP, and SSE transports. [中文安装说明](docs/installation.mdx)
 
 ## Quick start
 
-For Jira and Confluence Data Center, put your instance URLs and personal access tokens in a file that only your account can read. Keep the installation path in each URL.
+For Data Center, put the URLs and personal access tokens for the services you use in a file that only your account can read. Keep the installation path in each URL.
 
 ```dotenv
 JIRA_URL=https://jira.example.com/jira
 JIRA_PERSONAL_TOKEN=your-jira-pat
 CONFLUENCE_URL=https://wiki.example.com/confluence
 CONFLUENCE_PERSONAL_TOKEN=your-confluence-pat
+BITBUCKET_URL=https://bitbucket.example.com/bitbucket
+BITBUCKET_PERSONAL_TOKEN=your-bitbucket-pat
 READ_ONLY_MODE=true
 ```
+
+The Bitbucket tools cover repository and code browsing and pull request review. [Bitbucket setup](docs/bitbucket.mdx)
 
 From source:
 
@@ -33,7 +37,7 @@ An OS-specific single executable bundles Node.js and can be registered directly.
 
 ## HTTP and Docker
 
-Set a shared access token with `MCP_HTTP_TOKEN` in the server's environment or configuration file. Keep it separate from Jira and Confluence credentials.
+Set a shared access token with `MCP_HTTP_TOKEN` in the server's environment or configuration file. Keep it separate from your Atlassian credentials.
 
 ```sh
 docker build -t mcp-atlassian:local .
@@ -54,4 +58,4 @@ npm run docs:tools -- --check
 npm run build:binary
 ```
 
-The MCP discovery contract is pinned to upstream v0.24.8. Tests compare all 98 Cloud tool definitions, 96 Data Center definitions, and 57 Data Center read-only definitions. The test suite uses local REST fixtures. [Compatibility](docs/compatibility.mdx) · [Tool reference](docs/tools-reference.mdx)
+The Jira and Confluence MCP discovery contract is pinned to upstream v0.24.8. Tests compare all 98 Cloud tool definitions, 96 Data Center definitions, and 57 Data Center read-only definitions. Bitbucket has its own REST and MCP protocol tests. [Compatibility](docs/compatibility.mdx) · [Tool reference](docs/tools-reference.mdx)

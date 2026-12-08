@@ -12,6 +12,7 @@ export interface Tool {
   description: string;
   input: z.ZodRawShape;
   write?: boolean;
+  toolset?: string;
   // The MCP server validates each call against this tool's input schema.
   run(args: Record<string, any>): Promise<unknown>;
 }
@@ -42,6 +43,7 @@ interface RequestOptions {
   includeHeaders?: boolean;
   skipXsrfCheck?: boolean;
   acceptRedirect?: boolean;
+  redirectWithin?: string;
 }
 
 export const maxResponseBytes = 8 * 1024 * 1024;
@@ -209,6 +211,15 @@ export class Api {
       if (response.status >= 300 && response.status < 400 && location && method === "GET" && redirects < 3) {
         await response.body?.cancel();
         url = new URL(location, url);
+        if (options.redirectWithin) {
+          const prefix = new URL(options.redirectWithin, this.base);
+          if (url.origin !== prefix.origin || !url.pathname.startsWith(prefix.pathname) || /%(?:2f|5c|25)/i.test(url.pathname)) {
+            throw new Error("Bitbucket redirect would leave the selected repository.");
+          }
+          for (const [key, value] of Object.entries(options.query ?? {})) {
+            if (value !== undefined) url.searchParams.set(key, String(value));
+          }
+        }
         redirects++;
         continue;
       }

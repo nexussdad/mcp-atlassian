@@ -45,7 +45,8 @@ test('HTTP OAuth proxy registers a local client, binds authorization to PKCE and
     ATLASSIAN_OAUTH_REDIRECT_URI: origin + '/callback', PUBLIC_BASE_URL: origin, ATLASSIAN_OAUTH_CLOUD_ID: 'site-fixture',
     ATLASSIAN_OAUTH_ALLOWED_CLIENT_REDIRECT_URIS: 'http://127.0.0.1:9191/callback',
     ATLASSIAN_OAUTH_CLIENT_STORAGE_DIR: directory,
-    ENABLED_TOOLS: 'jira_get_project_versions',
+    BITBUCKET_URL: 'https://bitbucket.example.test', BITBUCKET_PERSONAL_TOKEN: 'operator-bitbucket',
+    ENABLED_TOOLS: 'jira_get_project_versions,bitbucket_get_repository',
   };
   async function start() {
     const oauth = await oauthProxy(env, '/mcp');
@@ -117,6 +118,7 @@ test('HTTP OAuth proxy registers a local client, binds authorization to PKCE and
     await session.connect(new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
       requestInit: { headers: { Authorization: 'Bearer ' + issued.access_token } },
     }));
+    assert.deepEqual((await session.listTools()).tools.map(tool => tool.name), ['jira_get_project_versions']);
     const call = await session.callTool({ name: 'jira_get_project_versions', arguments: { project_key: 'OPS' } });
     assert.equal(call.isError, undefined, call.content[0]?.text);
     assert.equal(JSON.parse(call.content[0].text)[0].name, 'release');

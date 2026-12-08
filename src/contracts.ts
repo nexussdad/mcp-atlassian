@@ -32,7 +32,7 @@ export function wireTool(tool: Tool, env: NodeJS.ProcessEnv): McpTool {
   if (contract) return { ...contract, inputSchema: inputSchema(contract.inputSchema, env) };
   return {
     name: tool.name, description: tool.description,
-    inputSchema: z.toJSONSchema(z.object(tool.input).strict(), { io: "input", unrepresentable: "any" }) as McpTool["inputSchema"],
+    inputSchema: z.toJSONSchema(z.object(tool.input).strict(), { target: "draft-7", io: "input", unrepresentable: "any" }) as McpTool["inputSchema"],
     annotations: { readOnlyHint: !tool.write },
   };
 }

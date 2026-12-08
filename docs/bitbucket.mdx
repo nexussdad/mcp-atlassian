@@ -1,0 +1,43 @@
+---
+title: Bitbucket
+---
+
+Configure Bitbucket alongside Jira and Confluence or use it on its own. `BITBUCKET_URL` enables the product. The same configuration works with stdio, HTTP, the npm package, Docker, and the standalone executable.
+
+## Data Center
+
+Use the base URL of your installation and keep its context path. The server uses the Bitbucket REST 1.0 API. Data Center tools take `project_key` and `repo_slug`.
+
+```dotenv
+BITBUCKET_URL=https://bitbucket.example.com/bitbucket
+BITBUCKET_PERSONAL_TOKEN=your-bitbucket-pat
+READ_ONLY_MODE=true
+```
+
+To limit access, set `BITBUCKET_PROJECTS_FILTER=CORE,OPS` or specify repositories with `BITBUCKET_REPOSITORIES_FILTER=CORE/infra,OPS/automation`. When both are set, both restrictions apply. Pull request tools check that the source and destination repositories are within scope. [Bitbucket Data Center REST API](https://developer.atlassian.com/server/bitbucket/rest/v1000/intro/)
+
+## Cloud
+
+Use `https://bitbucket.org` or `https://api.bitbucket.org/2.0`. Use your Atlassian account email with a Bitbucket-scoped API token. To use a workspace, project, or repository access token, set `BITBUCKET_ACCESS_TOKEN` for bearer authentication.
+
+```dotenv
+BITBUCKET_URL=https://bitbucket.org
+BITBUCKET_USERNAME=you@example.com
+BITBUCKET_API_TOKEN=your-scoped-api-token
+```
+
+Cloud tools take `workspace` and `repo_slug`. Set `BITBUCKET_WORKSPACES_FILTER=engineering` or `BITBUCKET_REPOSITORIES_FILTER=engineering/infra` to limit access. [Bitbucket Cloud REST API](https://developer.atlassian.com/cloud/bitbucket/rest/intro/)
+
+## Tools
+
+| Toolset | Operations |
+| --- | --- |
+| `bitbucket_repositories` | Discover projects, Cloud workspaces, and repositories. |
+| `bitbucket_code` | Browse branches, tags, commits, and files. Read UTF-8 files and unified diffs. |
+| `bitbucket_pull_requests` | List pull requests and review their activity, comments, commits, changed files, and diffs. Create, comment on, approve, decline, and merge pull requests. |
+
+List responses contain `values` and `next_cursor`. Supply the non-null cursor with the same tool arguments to continue. `bitbucket_list_files` lists paths recursively on Data Center and direct children on Cloud. Use a commit hash as `ref` to keep a file or directory read tied to one revision.
+
+On Data Center, `bitbucket_list_pull_request_comments` takes a file path. `bitbucket_list_pull_request_activity` lists the overall discussion. Approval uses the reviewer’s `user_slug` and the `fromRef.latestCommit` returned with the pull request. Decline and merge use its current `version`. For a queued Cloud merge, use the returned `task_id` with `bitbucket_get_merge_status`.
+
+`READ_ONLY_MODE=true` removes all Bitbucket write tools. `TOOLSETS` and `ENABLED_TOOLS` can narrow the available tools further. [Tool reference](tools-reference.mdx) · [Installation](installation.mdx)
