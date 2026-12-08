@@ -1,8 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { Api, segment, type Tool } from "./core.js";
+import { Api, ApiError, segment, type Tool } from "./core.js";
 import { register } from "./jira-tool.js";
 import { jiraReportTools } from "./jira-reports.js";
+import { jiraIssue } from "./jira-models.js";
 
 type Row = Record<string, any>;
 type Metadata = (projectKey: string, typeId?: string) => Promise<Row[]>;
@@ -13,7 +14,7 @@ const id = z.string().regex(/^\d+$/);
 const batchIssue = z.object({
   project_key: projectKey, summary: text, issue_type: text, description: z.string().optional(),
   components: z.array(text).optional(), assignee: text.optional(),
-}).strict();
+}).catchall(z.unknown());
 
 interface Option { id: string; value: string; disabled?: boolean; child_options?: Option[] }
 
@@ -49,7 +50,8 @@ async function pageValues(client: Api, path: string): Promise<Row[]> {
 }
 
 export function jiraExtraTools(client: Api, cloud: boolean, metadata: Metadata,
-    document: (text: string, cloud: boolean) => unknown, env: NodeJS.ProcessEnv = {}): Tool[] {
+    document: (text: string, cloud: boolean) => unknown, env: NodeJS.ProcessEnv,
+    fieldDefinitions: () => Promise<Row[]>, readIssue: (key: string, mode: "essential" | "raw") => Promise<Row>): Tool[] {
   const rest = `rest/api/${cloud ? "3" : "2"}`;
   const issue = (key: string) => `${rest}/issue/${segment(key)}`;
 
@@ -109,27 +111,48 @@ export function jiraExtraTools(client: Api, cloud: boolean, metadata: Metadata,
       validate_only: z.boolean().default(false),
     }, async args => {
       const entries = z.array(batchIssue).max(50).parse(JSON.parse(args.issues));
-      const issueUpdates = entries.map(entry => ({fields: {
-        project: {key: entry.project_key}, summary: entry.summary, issuetype: {name: entry.issue_type},
-        description: entry.description === undefined ? undefined : document(entry.description, cloud),
-        components: entry.components?.map(name => ({name})),
-        assignee: entry.assignee === undefined ? undefined : {[cloud ? "accountId" : "name"]: entry.assignee},
-      }}));
-      if (args.validate_only || !entries.length) return {validated: entries.length, issues: []};
-      // Jira can report both successes and errors for the same batch.
-      return client.request(`${rest}/issue/bulk`, {method: "POST", body: {issueUpdates}});
+      const issueUpdates = entries.map(({ project_key, summary, issue_type, description, components, assignee, ...extra }) => {
+        if (["comment", "project", "issuelinks"].some(field => Object.hasOwn(extra, field))) {
+          throw new Error("Use a dedicated Jira tool for comments, project moves and issue links.");
+        }
+        return { fields: { ...extra, project: { key: project_key }, summary, issuetype: { name: issue_type },
+          description: description ? document(description, cloud) : undefined,
+          components: components?.length ? components.map(name => ({ name: name.trim() })) : undefined,
+          assignee: assignee ? { [cloud ? "accountId" : "name"]: assignee } : undefined,
+          ...(typeof extra.parent === "string" ? { parent: { key: extra.parent } } : {}) } };
+      });
+      const message = args.validate_only ? "Issues validated successfully" : "Issues created successfully";
+      if (args.validate_only || !entries.length) return { message, issues: [] };
+      const created = await client.request(`${rest}/issue/bulk`, { method: "POST", body: { issueUpdates } });
+      const issues: Row[] = [];
+      for (const row of created.issues ?? []) {
+        if (!row.key) continue;
+        const issue = await readIssue(row.key, "raw").catch(() => undefined);
+        if (issue) issues.push(issue);
+      }
+      return { message, issues };
     }, true),
     register("link_to_epic", "Link an existing issue to its parent epic.", {
       issue_key: issueKey, epic_key: issueKey,
     }, async args => {
-      if (cloud) {
-        await client.request(issue(args.issue_key), {method: "PUT", body: {fields: {parent: {key: args.epic_key}}}});
-      } else {
-        await client.request(`rest/agile/1.0/epic/${segment(args.epic_key)}/issue`, {
-          method: "POST", body: {issues: [args.issue_key]},
+      await client.request(issue(args.issue_key), { query: { updateHistory: true } });
+      const epic = await client.request(issue(args.epic_key), { query: { updateHistory: true } });
+      if (!/^epic$/i.test(epic.fields?.issuetype?.name ?? "")) throw new Error(`${args.epic_key} is not an Epic`);
+      const update = (fields: Row) => client.request(issue(args.issue_key), { method: "PUT", body: { fields } });
+      try {
+        await update({ parent: { key: args.epic_key } });
+      } catch (error) {
+        if (!(error instanceof ApiError) || ![400, 422].includes(error.status)) throw error;
+        const fields = await fieldDefinitions().catch(() => []);
+        const link = fields.find(field => /^customfield_\d+$/.test(field.id) &&
+          (field.schema?.custom === "com.pyxis.greenhopper.jira:gh-epic-link" || /^epic\s+link$/i.test(field.name)));
+        if (link) await update({ [link.id]: args.epic_key });
+        else if (!cloud) await client.request(`rest/agile/1.0/epic/${segment(args.epic_key)}/issue`, {
+          method: "POST", body: { issues: [args.issue_key] },
         });
+        else throw error;
       }
-      return {issue_key: args.issue_key, epic_key: args.epic_key};
+      return { message: `Issue ${args.issue_key} has been linked to epic ${args.epic_key}.`, issue: await readIssue(args.issue_key, "essential") };
     }, true),
   ];
   if (cloud) {
@@ -160,13 +183,15 @@ export function jiraExtraTools(client: Api, cloud: boolean, metadata: Metadata,
           if (moved.fields?.project?.key?.toUpperCase() !== args.target_project_key.toUpperCase()) {
             throw new Error(`Move task ${task.taskId} completed but the target project could not be confirmed.`);
           }
-          return {task_id: task.taskId, issue: moved};
+          const normalized = jiraIssue(moved, env.JIRA_URL!, "*all", false, false);
+          delete normalized.browse_url;
+          return { message: `Issue moved successfully from ${args.issue_key} to project ${args.target_project_key}`, issue: normalized };
         }
         if (["FAILED", "CANCELLED", "CANCEL_REQUESTED", "DEAD"].includes(status.status)) {
           throw new Error(`Move task ${task.taskId}: ${status.status}.`);
         }
       }
-      return {task_id: task.taskId, status: "pending", message: "Jira is still processing the move. Check the task before retrying."};
+      throw new Error(`Move task timed out after 30 seconds (task ID: ${task.taskId})`);
     }, true));
   }
   return result;

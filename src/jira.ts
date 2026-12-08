@@ -1,5 +1,6 @@
 import { jiraDocument as document } from "./jira-documents.js";
-import { jiraComment, jiraCreateField, jiraIssue, jiraIssueType, jiraProject, jiraUser, jiraVersion } from "./jira-models.js";
+import { displayFieldNames, jiraCreateField, jiraDateTime, jiraIssue, jiraIssueType, jiraLinkType, jiraProject, jiraTransition, jiraUser, jiraVersion, jiraWorklog, type Row } from "./jira-models.js";
+import { jiraMarkdown } from "./jira-documents.js";
 import { attachmentForm, decodeFile, readConfinedFile } from "./media.js";
 import { basename } from "node:path";
 import { JiraScope } from "./jira-scope.js";
@@ -49,6 +50,34 @@ function list(value: string): string[] {
   return value.split(",").map(item => item.trim()).filter(Boolean);
 }
 
+function worklogSeconds(time: string): number {
+  if (/^\s*[+-]?\d+\s*s$/.test(time)) return Number(time.slice(0, -1));
+  const units: Record<string, number> = { w: 604_800, d: 86_400, h: 3600, m: 60 };
+  const seconds = [...time.matchAll(/(\d+)([wdhm])/g)].reduce((total, [, value, unit]) => total + Number(value) * units[unit], 0);
+  if (seconds) return seconds;
+  const value = Number(time);
+  return time.trim() && Number.isFinite(value) ? Math.trunc(value) : 60;
+}
+
+function fieldSimilarity(keyword: string, candidate: string) {
+  const target = candidate.toLowerCase().slice(0, 256);
+  const [short, long] = keyword.length <= target.length ? [keyword, target] : [target, keyword];
+  if (!short.length) return 0;
+  if (long.includes(short)) return 100;
+  const alignment = new Uint16Array(short.length + 1);
+  let best = 0;
+  for (const character of long) {
+    let previous = 0;
+    for (let i = 1; i <= short.length; i++) {
+      const current = alignment[i];
+      alignment[i] = character === short[i - 1] ? previous + 1 : 0;
+      best = Math.max(best, alignment[i]);
+      previous = current;
+    }
+  }
+  return 100 * best / short.length;
+}
+
 function normalizedFields(value: ObjectFields, cloud: boolean): ObjectFields {
   const fields = { ...value };
   for (const key of ["description", "environment"]) {
@@ -63,7 +92,7 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
   if (!service) return [];
   const { cloud, api: client } = service;
   const prefix = `rest/api/${cloud ? "3" : "2"}`;
-  const scope = new JiraScope(client, prefix, env.JIRA_PROJECTS_FILTER);
+  const scope = new JiraScope(client, prefix, new URL(service.url).origin, env.JIRA_PROJECTS_FILTER, getFields);
   const commentPolicy = new JiraCommentPolicy(client, prefix, env.JIRA_INTERNAL_ONLY_PROJECTS);
   const issue = (key: string) => `${prefix}/issue/${segment(key)}`;
   const project = (key: string) => `${prefix}/project/${segment(key)}`;
@@ -78,10 +107,20 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
     return fieldCache!;
   }
   async function resolveFields(value: string): Promise<string> {
-    const names = list(value);
-    if (!names.some(field => /\s/.test(field))) return names.map(field => field.replace(/^cf_(\d+)$/, "customfield_$1")).join(",");
-    const rows = await getFields();
-    return names.map(field => rows.find(item => item.name.toLowerCase() === field.toLowerCase())?.id ?? field).join(",");
+    const names = list(value).map(field => field.replace(/^cf_(\d+)$/, "customfield_$1"));
+    const known = new Set([...list(essentialFields), "*all", "*navigable", "attachment", "comment", "components", "duedate", "environment",
+      "fixVersions", "issuelinks", "parent", "project", "resolution", "resolutiondate", "security", "subtasks", "timetracking", "worklog"]);
+    if (!names.some(field => !known.has(field) && !/^customfield_\d+$/.test(field))) return names.join(",");
+    const rows = await getFields().catch(() => []);
+    return names.map(field => rows.find(item => item.name?.toLowerCase() === field.toLowerCase())?.id ?? field).join(",");
+  }
+
+  async function issueModel(record: Row, fields: string, displayNames?: boolean, cleanText = true) {
+    if (Object.keys(record.fields ?? {}).some(key => key.startsWith("customfield_") && !record.names?.[key])) {
+      const definitions = await getFields().catch(() => []);
+      record.names = { ...Object.fromEntries((definitions ?? []).map(item => [item.id, item.name])), ...record.names };
+    }
+    return jiraIssue(record, service!.url, fields, displayNames, cleanText);
   }
 
   async function findUser(value: string) {
@@ -102,9 +141,12 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
   async function loadIssue(key: string, fields: string, options: {
     expand?: string; properties?: string; updateHistory?: boolean; commentLimit?: number; displayNames?: boolean;
   } = {}) {
+    const resolved = await resolveFields(fields);
+    const requested = scope.enabled && !["*all", "project"].some(field => list(resolved).includes(field)) ? resolved + ",project" : resolved;
     const record = await client.request(issue(key), { query: {
-      fields: await resolveFields(fields), expand: options.expand, properties: options.properties, updateHistory: options.updateHistory,
+      fields: requested, expand: options.expand, properties: options.properties, updateHistory: options.updateHistory,
     } });
+    scope.verifyProject(record.fields?.project?.key);
     const wantsComments = fields === "*all" || list(fields).includes("comment");
     if (wantsComments && options.commentLimit && !record.fields?.comment?.comments) {
       const response = await client.request(issue(key) + "/comment", { query: { maxResults: options.commentLimit } });
@@ -113,7 +155,7 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
     if (record.fields?.comment?.comments) {
       record.fields.comment.comments = record.fields.comment.comments.slice(0, options.commentLimit ?? 10);
     }
-    return { record, result: jiraIssue(record, service!.url, fields, options.displayNames) };
+    return { record, result: await issueModel(record, fields, options.displayNames) };
   }
 
   async function addIssueComment(key: string, body: string, visibility?: ObjectFields, publicComment?: boolean) {
@@ -132,13 +174,10 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
   async function applyTransition(key: string, id: string, fields: ObjectFields, comment?: string, updates?: ObjectFields) {
     const path = issue(key) + "/transitions";
     const value = id.trim();
-    let selected = value;
-    if (!/^\d+$/.test(value)) {
-      const data = await client.request(path);
-      const matches = (data.transitions ?? []).filter((t: { name: string }) => t.name.toLowerCase() === value.toLowerCase());
-      if (matches.length !== 1) throw new Error("Transition name is missing or ambiguous. Use jira_get_transitions for the ID.");
-      selected = String(matches[0].id);
-    }
+    const transitions = await getTransitions(key);
+    const match = transitions.find((t: Row) => String(t.id) === value) ?? transitions.find((t: Row) => t.name?.toLowerCase() === value.toLowerCase());
+    if (!match) throw new Error(`Transition '${id}' not found. Available options: ${transitions.map((t: Row) => `${t.name} (${t.id})`).join(", ") || "none"}`);
+    const selected = String(match.id);
     commentPolicy.rejectCommentFields(fields);
     const update = { ...updates };
     if (comment || update.comment !== undefined) await commentPolicy.add(key, undefined);
@@ -157,43 +196,96 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
       retainMedia(fields.description, current.fields?.description);
     }
     await client.request(path, { method: "POST", body: {
-      transition: { id: selected }, fields, update: Object.keys(update).length ? update : undefined,
+      transition: { id: selected }, fields: Object.keys(fields).length ? fields : undefined,
+      update: Object.keys(update).length ? update : undefined,
     } });
   }
 
-  function addWorklog(key: string, timeSpent: string, start?: string, message?: string,
+  async function addWorklog(key: string, timeSpent: string, start?: string, message?: string,
     remaining?: string, original?: string) {
-    return client.request(issue(key) + "/worklog", {
+    const updated = original ? await client.request(issue(key), { method: "PUT", query: { notifyUsers: true }, body: {
+      update: { timetracking: { originalEstimate: original } },
+    } }).then(() => true, () => false) : false;
+    const data = await client.request(issue(key) + "/worklog", {
       method: "POST", query: { adjustEstimate: remaining ? "new" : undefined, newEstimate: remaining },
-      body: { timeSpent, started: start, comment: message ? document(message, cloud) : undefined, originalEstimate: original },
+      body: { timeSpentSeconds: worklogSeconds(timeSpent), started: start || undefined, comment: message ? document(message, cloud) : undefined },
     });
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Unexpected response from Jira worklog API.");
+    return { ...jiraWorklog(data), original_estimate_updated: updated, remaining_estimate_updated: Boolean(remaining) };
+  }
+
+  async function getWorklogs(key: string) {
+    const worklogs: ReturnType<typeof jiraWorklog>[] = [];
+    for (let page = 0; page < 50; page++) {
+      const data = await client.request(issue(key) + "/worklog", {
+        query: { maxResults: 100, startAt: worklogs.length },
+      });
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Unexpected response from Jira worklog API.");
+      const entries = (data.worklogs ?? []) as Parameters<typeof jiraWorklog>[0][];
+      worklogs.push(...entries.map(jiraWorklog));
+      if (!entries.length || worklogs.length >= (data.total ?? 0)) return { worklogs };
+    }
+    return { worklogs, truncated: true, hint: "Worklogs truncated at the worklog read limit; the issue has more worklogs." };
+  }
+
+  async function getTransitions(key: string, expandFields = false) {
+    const data = await client.request(issue(key) + "/transitions", { query: { expand: expandFields ? "transitions.fields" : undefined } });
+    if (!Array.isArray(data?.transitions)) return [];
+    return data.transitions.filter((row: unknown) => row && typeof row === "object" && !Array.isArray(row))
+      .map((row: Row) => jiraTransition(row, expandFields));
+  }
+
+  async function getWatchers(key: string) {
+    const data = await client.request(issue(key) + "/watchers");
+    const watchers = Array.isArray(data?.watchers) ? data.watchers.map(jiraUser) : [];
+    return { issue_key: key, watcher_count: data?.watchCount ?? watchers.length, is_watching: data?.isWatching ?? false, watchers };
   }
 
   async function search(args: z.output<z.ZodObject<typeof searchInput>>) {
-    const { limit, start_at, page_token, expand } = args;
-    if (cloud && start_at) throw new Error("Use page_token to fetch subsequent Jira Cloud pages.");
-    if (!cloud && page_token) throw new Error("Use start_at to fetch subsequent Jira Data Center pages.");
+    const { start_at, page_token, expand } = args;
+    const cap = Number(env.ATLASSIAN_MAX_PAGINATION_LIMIT);
+    const limit = Number.isInteger(cap) && cap > 0 ? Math.min(args.limit, cap) : args.limit;
     let jql = args.jql;
     if (args.projects_filter) {
       const keys = z.array(projectKey).min(1).parse(list(args.projects_filter));
       jql = withScope(jql, `project in (${keys.map(queryLiteral).join(", ")})`);
     }
     jql = scope.and(jql);
-    const body = {
-      jql, fields: list(await resolveFields(args.fields)), maxResults: limit,
-      ...(cloud ? { nextPageToken: page_token, expand } : { startAt: start_at, expand: expand && list(expand) }),
-    };
-    const page = await client.request(`${prefix}/${cloud ? "search/jql" : "search"}`, { method: "POST", body });
+    const fields = list(await resolveFields(args.fields));
+    let page;
+    if (cloud) {
+      const issues: Row[] = [];
+      const names: Row = Object.create(null);
+      const seen = new Set<string>();
+      let next = page_token;
+      while (issues.length < limit) {
+        const result = await client.request(`${prefix}/search/jql`, { method: "POST", body: {
+          jql, fields: fields.length ? fields : ["id", "key"], maxResults: Math.min(100, limit - issues.length), nextPageToken: next, expand,
+        } });
+        const batch = result.issues ?? [];
+        issues.push(...batch);
+        Object.assign(names, result.names);
+        next = result.nextPageToken;
+        if (!next || seen.has(next) || !batch.length) break;
+        seen.add(next);
+      }
+      page = { issues: issues.slice(0, limit), names, total: -1, startAt: 0, maxResults: limit, nextPageToken: next };
+    } else {
+      page = await client.request(`${prefix}/search`, { query: {
+        jql, fields: fields.join(","), startAt: start_at, maxResults: Math.min(50, limit), expand,
+      } });
+    }
     return {
       total: page.total ?? -1, start_at: page.startAt ?? -1,
-      max_results: page.maxResults ?? limit, issues: (page.issues ?? []).map((record: ObjectFields) => jiraIssue(record, service!.url, args.fields, args.use_display_names)),
+      max_results: page.maxResults ?? limit, issues: await Promise.all((page.issues ?? []).map((record: Row) => issueModel({ ...record,
+        names: { ...page.names, ...record.names } }, args.fields, args.use_display_names, false))),
       ...(page.nextPageToken ? { next_page_token: page.nextPageToken } : {}),
     };
   }
 
   async function projectList(includeArchived: boolean) {
     if (!cloud) {
-      return client.request(`${prefix}/project`, { query: { includeArchived, expand: "description" } });
+      return client.request(`${prefix}/project`, { query: { includeArchived: includeArchived || undefined, expand: "description" } });
     }
     const entries: unknown[] = [];
     for (const status of includeArchived ? ["live", "archived"] : ["live"]) {
@@ -229,11 +321,17 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
 
   const tools: Tool[] = [
     ...jiraMediaTools(client, cloud),
-    ...jiraAgileTools(client, cloud),
+    ...jiraAgileTools(client, cloud, (row, fields) => issueModel(row, fields, false, false)),
     ...jiraDevTools(client, cloud),
-    ...jiraExtraTools(client, cloud, createMetadata, document, env),
-    ...jiraFormTools(env.JIRA_FORMS_CLOUD_ID || env.ATLASSIAN_OAUTH_CLOUD_ID, cloud, service.requestAuthorization, client, service.dispatcher),
-    ...serviceDeskTools(client, cloud),
+    ...jiraExtraTools(client, cloud, createMetadata, document, env, getFields,
+      async (key, mode) => {
+        if (mode === "essential") return (await loadIssue(key, essentialFields + ",comment", { updateHistory: true })).result;
+        const record = await client.request(issue(key), { query: { updateHistory: true } });
+        scope.verifyProject(record.fields?.project?.key);
+        return issueModel(record, "*all", false, false);
+      }),
+    ...jiraFormTools(env.JIRA_FORMS_CLOUD_ID || env.ATLASSIAN_OAUTH_CLOUD_ID, service.requestAuthorization, service.dispatcher),
+    ...serviceDeskTools(client, cloud, scope.enabled, service.url),
     register("search", "Search Jira with JQL and return one results page.", searchInput, search),
     register("get_project_issues", "List issues in a Jira project.", {
       project_key: projectKey, limit: maxResults.default(10), start_at: offset.default(0), page_token: nonempty.optional(),
@@ -256,17 +354,13 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
         ...(args.use_display_names ? ["names"] : [])])].join(",") || undefined;
       const { record, result } = await loadIssue(args.issue_key, fields, { expand,
         properties: args.properties, updateHistory: args.update_history, commentLimit: args.comment_limit,
-        displayNames: args.use_display_names });
+        displayNames: false });
       if (sections.has("comments")) result.comments ??= [];
       if (sections.has("changelog")) result.changelogs ??= [];
-      for (const [key, path, prop, fallback] of [
-        ["remote_links", "remotelink", undefined, []], ["transitions", "transitions", "transitions", []],
-        ["watchers", "watchers", undefined, {}], ["worklogs", "worklog", "worklogs", []],
-      ] as const) {
-        if (!sections.has(key)) continue;
-        const data = await client.request(issue(args.issue_key) + "/" + path).catch(() => null);
-        result[key] = (prop ? data?.[prop] : data) ?? fallback;
-      }
+      if (sections.has("remote_links")) result.remote_links = await client.request(issue(args.issue_key) + "/remotelink").catch(() => []);
+      if (sections.has("transitions")) result.transitions = await getTransitions(args.issue_key).catch(() => []);
+      if (sections.has("watchers")) result.watchers = await getWatchers(args.issue_key).catch(() => ({}));
+      if (sections.has("worklogs")) Object.assign(result, await getWorklogs(args.issue_key).catch(() => ({ worklogs: [] })));
       if (sections.has("epic_summary")) {
         if (!/^epic$/i.test(record.fields?.issuetype?.name ?? "")) result.epic_summary = { applicable: false, reason: "not_epic" };
         else {
@@ -287,19 +381,24 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
             ...(args.epic_summary_children ? { children: page.issues } : {}) };
         }
       }
-      return result;
+      return args.use_display_names ? displayFieldNames(result, ["comments", "changelogs", "remote_links", "transitions", "watchers", "worklogs", "epic_summary", "hint", "truncated"]) : result;
     }),
     register("get_all_projects", "List all accessible Jira projects.", {
       include_archived: z.boolean().default(false),
-    }, async args => (await projectList(args.include_archived)).map(jiraProject)),
+    }, async args => {
+      const rows = await projectList(args.include_archived).catch(() => []);
+      return Array.isArray(rows) ? rows.map(jiraProject).map(project => ({ ...project, key: String(project.key).toUpperCase() })) : [];
+    }),
     register("search_projects", "Find projects by name or key prefix.", {
       query: nonempty, max_results: maxResults.default(20), current_project_ids: z.string().optional(),
     }, async args => {
       const excluded = list(args.current_project_ids ?? "");
       const data = await client.request(cloud ? `${prefix}/project/search` : `${prefix}/projects/picker`, {
         query: { query: args.query, maxResults: args.max_results, currentProjectIds: cloud ? undefined : excluded.join(",") || undefined },
-      });
-      return (cloud ? data.values : data.projects).filter((p: { id: string }) => !excluded.includes(String(p.id))).map(jiraProject);
+      }).catch(() => null);
+      const rows: Row[] = (cloud ? data?.values : data?.projects) ?? [];
+      return rows.filter(row => !cloud || !excluded.includes(String(row.id)))
+        .map(row => ({ ...row, ...(row.key ? { key: String(row.key).toUpperCase() } : {}) }));
     }),
     register("get_project_versions", "List versions for a project.", { project_key: projectKey },
       async args => (await client.request(`${project(args.project_key)}/versions`)).map(jiraVersion)),
@@ -313,39 +412,49 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
     register("search_fields", "Find Jira fields by name or ID.", {
       keyword: z.string().default(""), limit: maxResults.default(10), refresh: z.boolean().default(false),
     }, async args => {
-      const fields = await getFields(args.refresh);
-      const keyword = args.keyword.toLowerCase();
-      return fields.filter((f: { id: string; name: string }) =>
-        f.id.toLowerCase().includes(keyword) || f.name.toLowerCase().includes(keyword)).slice(0, args.limit);
+      const fields = await getFields(args.refresh).catch(() => []);
+      const keyword = args.keyword.toLowerCase().slice(0, 256);
+      if (!keyword) return fields.slice(0, args.limit);
+      const score = (field: Row) => Math.max(0, ...[field.id, field.key, field.name, ...(field.clauseNames ?? [])]
+        .filter(value => typeof value === "string").map(name => fieldSimilarity(keyword, name)));
+      return fields.map(field => ({ field, score: score(field) })).sort((a, b) => b.score - a.score).slice(0, args.limit).map(entry => entry.field);
     }),
     register("get_transitions", "Get available issue transitions.", {
       issue_key: issueKey, expand_fields: z.boolean().default(false),
-    }, async args => (await client.request(`${issue(args.issue_key)}/transitions`, {
-      query: { expand: args.expand_fields ? "transitions.fields" : undefined },
-    })).transitions),
-    register("get_worklog", "Get issue worklogs including Jira pagination metadata.", {
-      issue_key: issueKey, start_at: offset.default(0), limit: maxResults.default(50),
-    }, args => client.request(`${issue(args.issue_key)}/worklog`, { query: { startAt: args.start_at, maxResults: args.limit } })),
+    }, args => getTransitions(args.issue_key, args.expand_fields)),
+    register("get_worklog", "Get issue worklogs.", { issue_key: issueKey }, args => getWorklogs(args.issue_key)),
     register("get_issue_watchers", "Get the watchers of an issue.", { issue_key: issueKey },
-      args => client.request(`${issue(args.issue_key)}/watchers`)),
+      args => getWatchers(args.issue_key)),
     register("search_assignable_users", "Search users assignable to this project or issue.", {
-      query: nonempty, project_key: projectKey.optional(), issue_key: issueKey.optional(), limit: maxResults.default(20),
-    }, args => client.request(`${prefix}/user/assignable/search`, { query: {
-      [cloud ? "query" : "username"]: args.query, project: args.project_key, issueKey: args.issue_key, maxResults: args.limit,
-    } })),
+      query: nonempty, project_key: projectKey.optional(), issue_key: issueKey.optional(), limit: z.number().int().min(1).max(1000).default(20),
+    }, async args => {
+      if (Boolean(args.project_key) === Boolean(args.issue_key)) return {
+        success: false, error: "Exactly one of project_key or issue_key must be provided.", query: args.query,
+      };
+      try {
+        const rows = await client.request(`${prefix}/user/assignable/search`, { query: {
+          [cloud ? "query" : "username"]: args.query, maxResults: args.limit, startAt: 0, project: args.project_key, issueKey: args.issue_key,
+        } });
+        const users = Array.isArray(rows) ? rows.filter(row => row && typeof row === "object" && !Array.isArray(row)).map(jiraUser) : [];
+        return { success: true, count: users.length, users };
+      } catch (error) { return { success: false, error: String(error instanceof Error ? error.message : error), query: args.query }; }
+    }),
     register("get_user_profile", "Get a user's profile by Cloud account ID or Data Center username.", {
       user_identifier: nonempty, expand: z.string().optional(),
     }, async args => {
-      const row = args.user_identifier.toLowerCase() === "me"
-        ? await client.request(prefix + "/myself", { query: { expand: args.expand } })
-        : await findUser(args.user_identifier);
-      if (!row) throw new Error("Jira user was not found.");
-      return { ...jiraUser(row), ...(row.groups ? { groups: row.groups } : {}), ...(row.applicationRoles ? { application_roles: row.applicationRoles } : {}) };
+      try {
+        const row = args.user_identifier.toLowerCase() === "me"
+          ? await client.request(prefix + "/myself", { query: { expand: args.expand } })
+          : await findUser(args.user_identifier);
+        if (!row) throw new Error(`User '${args.user_identifier}' not found`);
+        return { success: true, user: { ...jiraUser(row), ...(row.groups ? { groups: row.groups } : {}),
+          ...(row.applicationRoles ? { applicationRoles: row.applicationRoles } : {}) } };
+      } catch (error) { return { success: false, error: String(error instanceof Error ? error.message : error), user_identifier: args.user_identifier }; }
     }),
     register("get_link_types", "List Jira issue link types.", { name_filter: z.string().optional() }, async args => {
       const result = await client.request(`${prefix}/issueLinkType`);
       const filter = (args.name_filter ?? "").toLowerCase();
-      return result.issueLinkTypes.filter((type: { name: string }) => type.name.toLowerCase().includes(filter));
+      return (result.issueLinkTypes ?? []).filter((type: { name: string }) => type.name.toLowerCase().includes(filter)).map(jiraLinkType);
     }),
     register("create_issue", "Create an issue using Jira field names. Text descriptions are plain text.", {
       project_key: projectKey, summary: nonempty, issue_type: nonempty, description: z.string().optional(),
@@ -364,9 +473,11 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
         if (!user) throw new Error("Jira assignee was not found.");
         fields.assignee = assign(cloud ? user.accountId : user.name);
       }
-      const created = await client.request(`${prefix}/issue`, { method: "POST", body: { fields } });
-      const saved = await loadIssue(created.key, "*all").catch(() => ({ result: jiraIssue({ ...created, fields }, service.url) }));
-      return { message: "Issue created successfully", issue: saved.result };
+      const created = await client.request(`${prefix}/issue`, { method: "POST", query: cloud ? undefined : { updateHistory: false }, body: { fields } });
+      const record = await client.request(issue(created.key), { query: { updateHistory: true } }).catch(() => ({ ...created, fields }));
+      const saved = await issueModel(record, "*all", false, false);
+      delete saved.browse_url;
+      return { message: "Issue created successfully", issue: saved };
     }, true),
     register("update_issue", "Update Jira issue fields.", {
       issue_key: issueKey, fields: jsonFields, additional_fields: jsonFields, components: z.string().optional(),
@@ -404,7 +515,7 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
         try {
           const data = await client.request(issue(key) + "/attachments", { method: "POST", form: attachmentForm(filename, await read()) });
           attachmentResults.push({ filename, success: true, attachments: data });
-          if (!operations_performed.includes("attachments_added")) operations_performed.push("attachments_added");
+          if (!operations_performed.includes("attachments_uploaded")) operations_performed.push("attachments_uploaded");
         } catch (error) {
           attachmentResults.push({ filename, success: false });
           operations_failed.push("attachment: " + (error instanceof Error ? error.message : "failed"));
@@ -412,7 +523,7 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
       };
       for (const path of attachments) await attach(basename(path), () => readConfinedFile(path, env));
       for (const file of inline) await attach(file.filename, async () => decodeFile(file.content_base64));
-      if (args.transition) await operation("transitioned", () => applyTransition(key, args.transition!, {}));
+      if (args.transition) await operation(`transitioned_to:${args.transition}`, () => applyTransition(key, args.transition!, {}));
       if (args.comment) await operation("comment_added", () => addIssueComment(key, args.comment!, noteVisibility));
       if (args.worklog) await operation("worklog_added", () => addWorklog(key, args.worklog!, args.worklog_started));
       let result;
@@ -424,52 +535,67 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
       return { message, issue: result, operations_performed, operations_failed };
     }, true),
     register("delete_issue", "Permanently delete a Jira issue.", { issue_key: issueKey }, async args => {
-      await client.request(issue(args.issue_key), { method: "DELETE" });
-      return { message: "Issue deleted successfully", key: args.issue_key };
+      await client.request(issue(args.issue_key), { method: "DELETE", query: { deleteSubtasks: true } });
+      return { message: `Issue ${args.issue_key} has been deleted successfully.` };
     }, true),
     register("assign_issue", "Assign or unassign a Jira issue.", {
       issue_key: issueKey, assignee: z.string().nullish().describe("Cloud account ID or Data Center login. Pass null to unassign."),
     }, async args => {
-      const user = args.assignee ? await findUser(args.assignee) : undefined;
-      if (args.assignee && !user) throw new Error("Jira assignee was not found.");
-      await client.request(`${issue(args.issue_key)}/assignee`, { method: "PUT", body: assign(user ? (cloud ? user.accountId : user.name) : null) });
-      return { message: "Issue assignee updated", key: args.issue_key };
+      let identifier: string | null = null;
+      if (args.assignee) {
+        const raw = args.assignee.trim();
+        const user: Row | undefined = raw.startsWith("{") ? asObject(raw) : await findUser(raw).catch(() => undefined) ??
+          (await client.request(`${prefix}/user/assignable/search`, { query: { [cloud ? "query" : "username"]: raw,
+            issueKey: args.issue_key, startAt: 0, maxResults: 20 } })).find((entry: Row) =>
+            [entry.displayName, entry.name, entry.emailAddress, entry.accountId].some(value => String(value).toLowerCase() === raw.toLowerCase()));
+        identifier = cloud ? user?.accountId ?? user?.account_id : user?.name ?? user?.username ?? user?.key ?? user?.accountId ?? user?.account_id;
+        if (!identifier) throw new Error("Jira assignee was not found.");
+      }
+      await client.request(`${issue(args.issue_key)}/assignee`, { method: "PUT", body: assign(identifier) });
+      const assigned = await loadIssue(args.issue_key, essentialFields + ",comment", { updateHistory: true });
+      return { message: `Issue ${args.issue_key} assigned successfully`, issue: assigned.result };
     }, true),
     register("transition_issue", "Transition an issue by available transition ID or exact name.", {
       issue_key: issueKey, transition_id: nonempty, fields: jsonFields, comment: z.string().optional(), update_data: jsonFields,
     }, async args => {
       const fields = normalizedFields(asObject(args.fields), cloud);
       await applyTransition(args.issue_key, args.transition_id, fields, args.comment, asObject(args.update_data));
-      const result = await loadIssue(args.issue_key, "*all").catch(() => null);
-      return { message: "Issue transitioned successfully", issue: result?.result ?? { key: args.issue_key } };
+      const result = await loadIssue(args.issue_key, essentialFields + ",comment", { updateHistory: true }).catch(() => null);
+      return { message: `Issue ${args.issue_key} transitioned successfully`, issue: result?.result ?? null };
     }, true),
     register("add_comment", "Add a plain-text Jira comment, or a JSM request comment with explicit visibility.", {
       issue_key: issueKey, body: nonempty, visibility: jsonFields, public: z.boolean().optional(),
     }, async args => {
+      const publicComment = args.public === false && args.visibility !== undefined ? undefined : args.public;
       const comment = await addIssueComment(args.issue_key, args.body,
-        args.visibility === undefined ? undefined : asObject(args.visibility), args.public);
-      return comment?.id ? jiraComment(comment) : comment;
+        args.visibility === undefined ? undefined : asObject(args.visibility), publicComment);
+      if (!comment || typeof comment !== "object" || Array.isArray(comment)) throw new Error("Unexpected response from the Jira comments endpoint.");
+      const created = typeof comment.created === "object" ? comment.created?.iso8601 : comment.created;
+      return { id: publicComment === undefined ? comment.id ?? null : String(comment.id ?? ""), body: jiraMarkdown(comment.body),
+        created: publicComment !== undefined && !created ? "" : jiraDateTime(created), author: comment.author?.displayName ?? "Unknown",
+        ...(publicComment !== undefined ? { public: comment.public ?? publicComment } : {}) };
     }, true),
     register("add_worklog", "Record time spent on an issue.", {
       issue_key: issueKey, time_spent: nonempty, comment: z.string().optional(), started: z.string().optional(),
       remaining_estimate: z.string().optional(), original_estimate: z.string().optional(),
-    }, args => addWorklog(args.issue_key, args.time_spent, args.started, args.comment,
-      args.remaining_estimate, args.original_estimate), true),
+    }, async args => ({ message: "Worklog added successfully", worklog: await addWorklog(args.issue_key, args.time_spent,
+      args.started, args.comment, args.remaining_estimate, args.original_estimate) }), true),
     register("add_watcher", "Add a watcher using their Cloud account ID or Data Center username.", {
       issue_key: issueKey, user_identifier: nonempty,
     }, async args => {
       await client.request(`${issue(args.issue_key)}/watchers`, { method: "POST", body: args.user_identifier });
-      return { message: "Watcher added", key: args.issue_key };
+      return { success: true, message: `User '${args.user_identifier}' added as watcher to ${args.issue_key}`,
+        issue_key: args.issue_key, user: args.user_identifier };
     }, true),
     register("remove_watcher", "Remove a Jira issue watcher.", {
       issue_key: issueKey, account_id: nonempty.optional(), username: nonempty.optional(),
     }, async args => {
-      const user = cloud ? args.account_id : args.username;
-      if (!user) throw new Error(cloud ? "Provide a Cloud account_id." : "Provide a Data Center username.");
+      const user = args.account_id || args.username;
+      if (!user) throw new Error("Either username or account_id must be provided");
       await client.request(`${issue(args.issue_key)}/watchers`, {
-        method: "DELETE", query: { [cloud ? "accountId" : "username"]: user },
+        method: "DELETE", query: cloud ? { accountId: args.account_id } : { username: args.username },
       });
-      return { message: "Watcher removed", key: args.issue_key };
+      return { success: true, message: `User '${user}' removed from watching ${args.issue_key}`, issue_key: args.issue_key, user };
     }, true),
     register("create_issue_link", "Link two Jira issues.", {
       link_type: nonempty, inward_issue_key: issueKey, outward_issue_key: issueKey,
@@ -486,23 +612,28 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
           visibility: args.comment_visibility === undefined ? undefined : asObject(args.comment_visibility),
         } : undefined,
       } });
-      return { message: "Issue link created" };
+      return { success: true, message: `Link created between ${args.inward_issue_key} and ${args.outward_issue_key}`,
+        link_type: args.link_type, inward_issue: args.inward_issue_key, outward_issue: args.outward_issue_key };
     }, true),
     register("create_remote_issue_link", "Link a Jira issue to an external resource.", {
       issue_key: issueKey, url: z.string().url(), title: nonempty, summary: z.string().optional(),
       relationship: z.string().optional(), icon_url: z.string().url().optional(),
-    }, args => client.request(`${issue(args.issue_key)}/remotelink`, {
-      method: "POST", body: {
-        relationship: args.relationship, object: {
-          url: args.url, title: args.title, summary: args.summary, icon: args.icon_url ? { url16x16: args.icon_url } : undefined,
+    }, async args => {
+      await client.request(`${issue(args.issue_key)}/remotelink`, {
+        method: "POST", body: {
+          relationship: args.relationship, object: {
+            url: args.url, title: args.title, summary: args.summary, icon: args.icon_url ? { url16x16: args.icon_url } : undefined,
+          },
         },
-      },
-    }), true),
+      });
+      return { success: true, message: `Remote link created for issue ${args.issue_key}`, issue_key: args.issue_key,
+        link_title: args.title, link_url: args.url, relationship: args.relationship ?? "" };
+    }, true),
     register("remove_issue_link", "Delete an issue link by ID.", {
       link_id: z.string().regex(/^\d+$/),
     }, async args => {
       await client.request(`${prefix}/issueLink/${segment(args.link_id)}`, { method: "DELETE" });
-      return { message: "Issue link removed" };
+      return { success: true, message: `Link with ID ${args.link_id} has been removed`, link_id: args.link_id };
     }, true),
     register("edit_comment", "Edit a Jira issue comment.", {
       issue_key: issueKey, comment_id: z.string().regex(/^\d+$/), body: nonempty, visibility: jsonFields,
@@ -510,9 +641,11 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
       const { path, currentBody } = await commentPolicy.edit(args.issue_key, args.comment_id, cloud);
       const body = document(args.body, cloud);
       if (cloud) retainMedia(body, currentBody);
-      return client.request(path, { method: "PUT", body: {
+      const edited = await client.request(path, { method: "PUT", query: cloud ? undefined : { notifyUsers: true }, body: {
         body, ...(args.visibility === undefined ? {} : { visibility: asObject(args.visibility) }),
       } });
+      if (!edited || typeof edited !== "object" || Array.isArray(edited)) throw new Error("Unexpected response from the Jira comments endpoint.");
+      return { id: edited.id ?? null, body: jiraMarkdown(edited.body), updated: jiraDateTime(edited.updated), author: edited.author?.displayName ?? "Unknown" };
     }, true),
   ];
   return tools.map(tool => scope.enforce(tool));

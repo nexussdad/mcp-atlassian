@@ -4,7 +4,9 @@ title: HTTP transport
 
 `--transport streamable-http` uses `/mcp`, with sessions by default. Add `--stateless` for stateless operation. `--transport sse` uses `/sse` with a messages endpoint at `/messages/`. The `--path` flag sets the MCP endpoint path. `GET /healthz` provides a readiness endpoint.
 
-For a shared service, set `MCP_HTTP_TOKEN` and send it as a bearer header. Alternatively send a per-product Data Center PAT using `X-Atlassian-Jira-Personal-Token` or `X-Atlassian-Confluence-Personal-Token`. Per-user requests use the server-configured Atlassian destination. Use `ALLOW_GLOBAL_CRED_FALLBACK=true` only when client access is authenticated externally or deliberately limited to a trusted listener.
+For a shared service, set `MCP_HTTP_TOKEN` and send it as a bearer header. For per-user access, the `Authorization` header also accepts `Basic` for upstream Basic credentials, `Token` for a Data Center PAT, and `Bearer` for OAuth or a Data Center PAT. For Cloud OAuth, provide `X-Atlassian-Cloud-Id` or configure `ATLASSIAN_OAUTH_CLOUD_ID`. `IGNORE_HEADER_AUTH=true` enables global credentials and ignores client authorization headers. Use `ALLOW_GLOBAL_CRED_FALLBACK=true` when client access is authenticated externally or deliberately limited to a trusted listener.
+
+Per-product Data Center credentials use `X-Atlassian-Jira-Personal-Token` and `X-Atlassian-Confluence-Personal-Token`. Each can be paired with `X-Atlassian-Jira-Url` or `X-Atlassian-Confluence-Url`. The client-selected destination uses a direct connection with DNS validation. `MCP_ALLOWED_URL_DOMAINS` limits accepted hosts and allows those hosts to resolve to private network addresses.
 
 For browser clients behind a reverse proxy, set `MCP_PUBLIC_ORIGIN` to the proxy's public origin. `FASTMCP_HTTP_ALLOWED_HOSTS` and `FASTMCP_HTTP_ALLOWED_ORIGINS` accept JSON arrays. For HTTPS termination by the server, configure `--ssl-certfile` and `--ssl-keyfile`.
 

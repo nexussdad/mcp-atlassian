@@ -1,5 +1,6 @@
 import { randomBytes, createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -23,6 +24,7 @@ type OAuthApplication = {
   scope: string;
   cloud: boolean;
 };
+const tokenRefreshes = new Map<string, Promise<OAuthCredentials>>();
 
 export function application(env: NodeJS.ProcessEnv, product?: Product): OAuthApplication {
   const site = product ? env[product + "_URL"] : undefined;
@@ -75,28 +77,52 @@ function credentialFile(env: NodeJS.ProcessEnv, product?: Product) {
 }
 
 export function savedOAuth(env: NodeJS.ProcessEnv, product: Product, cloud: boolean) {
-  const path = credentialFile(env, cloud ? undefined : product);
+  if (env._MCP_ATLASSIAN_REQUEST_CREDENTIALS === "true") return;
+  const configured = credentialFile(env, cloud ? undefined : product);
+  const id = env[(cloud ? "ATLASSIAN" : product) + "_OAUTH_CLIENT_ID"] || env.ATLASSIAN_OAUTH_CLIENT_ID;
+  const path = configured || (id && /^[A-Za-z0-9_-]+$/.test(id) ? [
+    join(homedir(), ".mcp-atlassian", `oauth-${id}.json`),
+    join(homedir(), ".config", "mcp-atlassian", `oauth-${cloud ? "cloud" : product.toLowerCase()}.json`),
+  ].find(existsSync) : undefined);
   if (!path) return;
   const app = application(env, cloud ? undefined : product);
-  let pending: Promise<OAuthCredentials> | undefined;
-  let current: OAuthCredentials | undefined;
-  async function load() {
-    const stored: OAuthCredentials = current ?? JSON.parse(await readFile(path!, "utf8"));
-    if (stored.client_id !== app.clientId || (!cloud && stored.site_url !== env[product + "_URL"])) {
+  const initial = JSON.parse(readFileSync(path, "utf8")) as OAuthCredentials & { base_url?: string };
+  const cloudId = env.ATLASSIAN_OAUTH_CLOUD_ID || initial.cloud_id;
+  function checked(record: OAuthCredentials & { base_url?: string }): OAuthCredentials {
+    const base = record.site_url || record.base_url;
+    if ((record.client_id && record.client_id !== app.clientId) || (!cloud &&
+        (!base || new URL(base).href.replace(/\/$/, "") !== new URL(env[product + "_URL"]!).href.replace(/\/$/, "")))) {
       throw new Error("OAuth credential file does not match this application and site.");
     }
-    if (cloud && stored.cloud_id !== env.ATLASSIAN_OAUTH_CLOUD_ID) throw new Error("OAuth credential file does not match ATLASSIAN_OAUTH_CLOUD_ID.");
+    if (cloud && record.cloud_id !== cloudId) throw new Error("OAuth credential file does not match ATLASSIAN_OAUTH_CLOUD_ID.");
+    if (typeof record.access_token !== "string" || /\s/.test(record.access_token)) throw new Error("OAuth credential file has an invalid access token.");
+    return { ...record, client_id: app.clientId, site_url: base,
+      expires_at: Number(record.expires_at) < 100_000_000_000 ? Number(record.expires_at) * 1000 : Number(record.expires_at) };
+  }
+  let current = checked(initial);
+  const refreshKey = createHash("sha256").update(JSON.stringify([path, app.clientId, app.secret, app.tokenUrl, cloudId])).digest("hex");
+  async function load() {
+    const onDisk = JSON.parse(await readFile(path!, "utf8"));
+    const stored = checked(onDisk);
     if (stored.expires_at > Date.now() + 30_000) return stored;
     if (!stored.refresh_token) throw new Error("OAuth credentials expired. Run --oauth-setup again.");
     const refresh = await exchange(app, { grant_type: "refresh_token", refresh_token: stored.refresh_token });
     const latest = { ...stored, ...refresh, refresh_token: refresh.refresh_token ?? stored.refresh_token };
-    await store(path!, latest);
+    if (!onDisk.client_id) await store(path!, { ...onDisk, access_token: latest.access_token, refresh_token: latest.refresh_token,
+      expires_at: latest.expires_at / 1000 });
+    else await store(path!, latest);
     return latest;
   }
-  return async () => {
-    pending ??= load().then(record => (current = record)).finally(() => { pending = undefined; });
-    return "Bearer " + (await pending).access_token;
-  };
+  return { cloudId, authorize: async () => {
+    if (current.expires_at > Date.now() + 30_000) return "Bearer " + current.access_token;
+    let pending = tokenRefreshes.get(refreshKey);
+    if (!pending) {
+      pending = load().finally(() => { tokenRefreshes.delete(refreshKey); });
+      tokenRefreshes.set(refreshKey, pending);
+    }
+    current = await pending;
+    return "Bearer " + current.access_token;
+  } };
 }
 
 export async function setupOAuth(env: NodeJS.ProcessEnv) {

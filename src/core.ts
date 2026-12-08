@@ -39,11 +39,14 @@ interface RequestOptions {
   cloudMedia?: boolean;
   maxBytes?: number;
   captureError?: boolean;
+  includeHeaders?: boolean;
+  skipXsrfCheck?: boolean;
+  acceptRedirect?: boolean;
 }
 
 export const maxResponseBytes = 8 * 1024 * 1024;
 
-async function readBody(response: Response, maxBytes: number): Promise<Buffer> {
+export async function readBody(response: Response, maxBytes: number): Promise<Buffer> {
   if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -65,6 +68,8 @@ async function readBody(response: Response, maxBytes: number): Promise<Buffer> {
   return Buffer.concat(chunks, size);
 }
 
+export type RequestDispatcher = Dispatcher | ((url: URL) => Promise<Dispatcher[]>);
+
 export class ApiError extends Error {
   constructor(readonly status: number, method: string, readonly detail?: string) {
     super(`Atlassian API returned HTTP ${status} for ${method}`);
@@ -72,7 +77,7 @@ export class ApiError extends Error {
 }
 
 export interface ApiOptions {
-  dispatcher?: Dispatcher;
+  dispatcher?: RequestDispatcher;
   timeout?: number;
   maxBytes?: number;
   customHeaders?: Headers;
@@ -85,6 +90,7 @@ export interface ApiOptions {
   concurrency?: number;
   circuitThreshold?: number;
   circuitCooldown?: number;
+  debug?: (method: string, status: number) => void;
 }
 
 export class Api {
@@ -167,7 +173,7 @@ export class Api {
     const authorization = typeof this.authorization === "string" ? this.authorization : await this.authorization();
     if (authorization) headers.set("Authorization", authorization);
     if (options.body !== undefined) headers.set("Content-Type", "application/json");
-    if (options.form) headers.set("X-Atlassian-Token", "no-check");
+    if (options.form || options.skipXsrfCheck) headers.set("X-Atlassian-Token", "no-check");
     const signal = AbortSignal.timeout(this.defaults.timeout ?? 60_000);
     let retries = 0;
     let redirects = 0;
@@ -175,13 +181,31 @@ export class Api {
       const externalMedia = options.cloudMedia && method === "GET" && options.bytes &&
         url.origin === "https://api.media.atlassian.com" && !url.username && !url.password;
       if (!externalMedia) this.requireSameBase(url);
-      const init: RequestInit & { dispatcher?: Dispatcher } = {
+      const init: RequestInit = {
         headers: externalMedia ? { Accept: "*/*" } : headers,
         method, signal, redirect: "manual", body: options.form ?? JSON.stringify(options.body),
-        dispatcher: externalMedia ? undefined : this.defaults.dispatcher,
       };
-      const response = await fetch(url, init);
+      const routing = externalMedia ? undefined : this.defaults.dispatcher;
+      const routes = typeof routing === "function" ? await routing(url) : [routing];
+      let response: Response | undefined;
+      for (const [index, dispatcher] of routes.entries()) {
+        try {
+          const request: RequestInit & { dispatcher?: Dispatcher } = { ...init, dispatcher };
+          response = await fetch(url, request);
+          break;
+        } catch (error) {
+          const code = (error as { cause?: { code?: string } })?.cause?.code;
+          if (index === routes.length - 1 || !["GET", "HEAD"].includes(method) || signal.aborted ||
+              !["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENOTFOUND", "UND_ERR_CONNECT_TIMEOUT"].includes(code ?? "")) throw error;
+        }
+      }
+      if (!response) throw new Error("The proxy configuration returned no usable route.");
+      this.defaults.debug?.(method, response.status);
       const location = response.headers.get("location");
+      if (options.acceptRedirect && response.status >= 300 && response.status < 400 && location) {
+        await response.body?.cancel();
+        return null;
+      }
       if (response.status >= 300 && response.status < 400 && location && method === "GET" && redirects < 3) {
         await response.body?.cancel();
         url = new URL(location, url);
@@ -217,7 +241,8 @@ export class Api {
       if (options.text) return content;
       if (!content.trim()) return null;
       try {
-        return JSON.parse(content);
+        const data: unknown = JSON.parse(content);
+        return options.includeHeaders ? { data, headers: response.headers } : data;
       } catch {
         throw new Error("Expected JSON from the Atlassian API. Check the service URL and credentials.");
       }

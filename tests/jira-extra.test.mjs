@@ -22,11 +22,15 @@ for (const cloud of [false, true]) {
   });
 
   test(`Jira ${cloud ? "Cloud" : "DC"} creates bulk issues only after validation and links epics`, async t => {
-    const {calls, call} = await jiraFixture(t, cloud, () => ({data: {issues: [{key: "OPS-1"}], errors: []}}));
+    const {calls, call} = await jiraFixture(t, cloud, ({path, method}) => {
+      if (path.endsWith('/bulk')) return {data: {issues: [{key: "OPS-1"}], errors: []}};
+      if (path.endsWith('/OPS-99')) return {data: {key: "OPS-99", fields: {issuetype: {name: 'Epic'}}}};
+      return method === "PUT" ? {status: 204} : {data: {key: "OPS-1", fields: {summary: 'Deliver'}}};
+    });
     const input = {project_key: "OPS", issue_type: "Task", summary: "Deliver", description: "Test", assignee: "user"};
     const issues = JSON.stringify([input]);
-    assert.deepEqual(await call("batch_create_issues", {issues, validate_only: true}), {validated: 1, issues: []});
-    await assert.rejects(call("batch_create_issues", {issues: JSON.stringify([{...input, comment: "private"}])}), /Unrecognized key/);
+    assert.deepEqual(await call("batch_create_issues", {issues, validate_only: true}), {message: "Issues validated successfully", issues: []});
+    await assert.rejects(call("batch_create_issues", {issues: JSON.stringify([{...input, comment: "private"}])}), /dedicated Jira tool/);
     assert.equal(calls.length, 0);
     await call("batch_create_issues", {issues});
     const rest = "/jira/rest/api/" + (cloud ? "3" : "2");
@@ -34,10 +38,10 @@ for (const cloud of [false, true]) {
     const fields = calls[0].body.issueUpdates[0].fields;
     assert.deepEqual(fields.assignee, cloud ? {accountId: "user"} : {name: "user"});
     assert.equal(cloud ? fields.description.content[0].content[0].text : fields.description, "Test");
-    await call("link_to_epic", {issue_key: "OPS-1", epic_key: "OPS-99"});
-    assert.deepEqual([calls[1].method, calls[1].path, calls[1].body], cloud
-      ? ["PUT", rest + "/issue/OPS-1", {fields: {parent: {key: "OPS-99"}}}]
-      : ["POST", "/jira/rest/agile/1.0/epic/OPS-99/issue", {issues: ["OPS-1"]}]);
+    const linked = await call("link_to_epic", {issue_key: "OPS-1", epic_key: "OPS-99"});
+    assert.equal(linked.issue.key, "OPS-1");
+    const update = calls.find(entry => entry.method === "PUT");
+    assert.deepEqual([update.path, update.body], [rest + "/issue/OPS-1", {fields: {parent: {key: "OPS-99"}}}]);
   });
 
   test(`Jira ${cloud ? "Cloud" : "DC"} field metadata preserves cascading options`, async t => {
@@ -58,23 +62,28 @@ for (const cloud of [false, true]) {
   });
 }
 
-test("Cloud changelogs retain per-issue limits across cursor pages and correctly time status visits", async t => {
+test("Cloud changelogs retain per-issue limits and date reports use expanded status visits", async t => {
   const logs = [
     {id: "11", created: "2026-01-01T02:00:00Z", items: [{field: "status", fromString: "Open", toString: "Active"}]},
     {id: "12", created: "2026-01-01T03:00:00Z", items: [{field: "status", fromString: "Active", toString: "Done"}]},
   ];
   const {call} = await jiraFixture(t, true, ({path,body}) => {
-    if (path.endsWith("OPS-1")) return {data: {id: "1", key: "OPS-1", fields: {created: "2026-01-01T00:00:00Z", status: {name: "Done"}}}};
+    if (path.endsWith("OPS-1")) return {data: {id: "1", key: "OPS-1", changelog: { histories: logs },
+      fields: {created: "2026-01-01T00:00:00Z", status: {name: "Done"}}}};
     const index = body.nextPageToken ? 1 : 0;
     return {data: {issueChangeLogs: [{issueId: "1", changeHistories: [logs[index]]}], nextPageToken: index ? undefined : "p2"}};
   });
   const history = await call("batch_get_changelogs", {issue_ids_or_keys: "OPS-1", fields: "status", limit: 1});
-  assert.deepEqual(history, [{issue_id: "1", changelogs: [logs[0]]}]);
-  const dates = await call("get_issue_dates", {issue_key: "OPS-1", include_status_changes: false});
-  assert.equal(dates.status_changes, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(history)), [{issue_id: "1", changelogs: [{
+    items: [{field: "status", fieldtype: "", from_string: "Open", to_string: "Active"}], created: "2026-01-01T02:00:00+00:00",
+  }]}]);
+  const dates = await call("get_issue_dates", {issue_key: "OPS-1"});
   assert.deepEqual(dates.status_summary.map(({status,total_duration_minutes}) => [status,total_duration_minutes]), [
     ["Open", 120], ["Active", 60], ["Done", 0],
   ]);
+  const noChanges = await call("get_issue_dates", {issue_key: "OPS-1", include_status_changes: false});
+  assert.equal(noChanges.status_changes, undefined);
+  assert.equal(noChanges.status_summary, undefined);
 });
 
 test("Cloud move resolves matching type and verifies the issue's new project by stable ID", async t => {
@@ -91,11 +100,11 @@ test("Cloud move resolves matching type and verifies the issue's new project by 
   assert.equal(moved.issue.key, "PM-88");
 });
 
-test("Data Center exposes truncated expanded date history and omits Cloud-only tools", async t => {
+test("Data Center date reports omit absent status transitions and Cloud-only tools", async t => {
   const {tools,call} = await jiraFixture(t, false, () => ({data: {key: "OPS-1",
     fields: {created: "2026-01-01T00:00:00Z", status: {name: "Done"}}, changelog: {total: 100, histories: []}}}));
   assert.equal(tools.some(tool => tool.name === "jira_move_issue" || tool.name === "jira_batch_get_changelogs"), false);
   const dates = await call("get_issue_dates", {issue_key: "OPS-1"});
-  assert.equal(dates.status_history_truncated, true);
-  assert.deepEqual(dates.status_changes, []);
+  assert.equal(dates.status_changes, undefined);
+  assert.equal(dates.status_summary, undefined);
 });

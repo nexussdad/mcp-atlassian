@@ -1,13 +1,13 @@
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { mkdir, open, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ContentBlock } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { Api, ApiError, MediaResult, segment, type Tool } from "./core.js";
+import { Api, MediaResult, segment, type Tool } from "./core.js";
 
 const fileLimit = 50 * 1024 * 1024;
-const sizeLimit = 64 * 1024 * 1024;
+const sizeLimit = fileLimit;
 const id = z.string().min(1);
 const imageTypes: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -21,12 +21,7 @@ function isWithin(root: string, path: string): boolean {
 }
 
 export async function readConfinedFile(path: string, env: NodeJS.ProcessEnv): Promise<Buffer> {
-  const base = env.MCP_ATLASSIAN_FILES_DIR;
-  if (!base) throw new Error("Set MCP_ATLASSIAN_FILES_DIR to a dedicated file directory.");
-  const root = await realpath(base);
-  if (!isWithin(resolve(root, ".."), root) || root === await realpath(homedir()).catch(() => homedir())) {
-    throw new Error("MCP_ATLASSIAN_FILES_DIR must be a dedicated directory.");
-  }
+  const root = await fileRoot(env);
   const target = await realpath(resolve(root, path));
   if (!isWithin(root, target)) throw new Error("File must be inside MCP_ATLASSIAN_FILES_DIR.");
   const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -39,6 +34,22 @@ export async function readConfinedFile(path: string, env: NodeJS.ProcessEnv): Pr
   } finally {
     await handle.close();
   }
+}
+
+export async function fileRoot(env: NodeJS.ProcessEnv): Promise<string> {
+  const configured = env.MCP_ATLASSIAN_FILES_DIR?.trim();
+  const remote = ["streamable-http", "sse"].includes(env.TRANSPORT?.toLowerCase() ?? "");
+  const home = homedir();
+  const base = configured ? configured.replace(/^~(?=$|[/\\])/, home) : remote ? resolve(home, ".mcp-atlassian", "files") : process.cwd();
+  if (remote && !configured) await mkdir(base, { recursive: true, mode: 0o700 });
+  const root = await realpath(base).catch(error => {
+    if (configured && (error as NodeJS.ErrnoException).code === "ENOENT") return resolve(base);
+    throw error;
+  });
+  if (remote && (root === resolve(root, "..") || root === await realpath(home).catch(() => home))) {
+    throw new Error("MCP_ATLASSIAN_FILES_DIR must be a dedicated directory for HTTP transports.");
+  }
+  return root;
 }
 
 export function decodeFile(value: string): Buffer {
@@ -102,7 +113,9 @@ async function downloadList(api: Api, source: Attachment[], cloud: boolean,
     }
   }
   return new MediaResult([text({
-    success: true, ...reference, total: items.length, downloaded: content.length, failed,
+    success: true, ...reference, [images ? "total_images" : "total"]: items.length, downloaded: content.length, failed,
+    ...(!items.length ? { message: images ? "No image attachments found" : reference.issue_key ?
+      `No attachments found for issue ${reference.issue_key}` : "No attachments found" } : {}),
   }), ...content]);
 }
 
@@ -181,24 +194,37 @@ export function confluenceMediaTools(api: Api, cloud: boolean, ensurePage: (id: 
         if (Boolean(a.file_path) === Boolean(a.content_base64)) throw new Error("Provide one file_path or content_base64.");
         const name = a.filename ?? (a.file_path ? basename(a.file_path) : undefined);
         if (!name) throw new Error("Base64 uploads require filename.");
-        const data = a.file_path ? await readConfinedFile(a.file_path, env) : decodeFile(a.content_base64);
-        return upload(a.content_id, name, data, a.comment, a.minor_edit);
+        try {
+          const data = a.file_path ? await readConfinedFile(a.file_path, env) : decodeFile(a.content_base64);
+          const result = await upload(a.content_id, name, data, a.comment, a.minor_edit);
+          return { message: "Attachment uploaded successfully", attachment: {
+            success: true, content_id: a.content_id, filename: name, size: data.length, id: result.id ?? null, warning: result.warning,
+          } };
+        } catch (error) {
+          return { message: "Attachment upload failed", attachment: { success: false, error: error instanceof Error ? error.message : String(error) } };
+        }
       },
     },
     {
       name: "confluence_upload_attachments", description: "Upload several files.", write: true,
       input: { content_id: id, file_paths: id, comment: z.string().optional(), minor_edit: z.boolean().default(false) },
       async run(a) {
-        const outcomes = [];
-        for (const path of a.file_paths.split(",").map((name: string) => name.trim()).filter(Boolean)) {
+        const uploaded = [];
+        const failed = [];
+        const paths: string[] = a.file_paths.split(",").map((name: string) => name.trim()).filter(Boolean);
+        for (const path of paths) {
+          const filename = basename(path);
           try {
-            outcomes.push({ success: true, attachment: await upload(a.content_id, basename(path),
-              await readConfinedFile(path, env), a.comment, a.minor_edit) });
+            const data = await readConfinedFile(path, env);
+            const result = await upload(a.content_id, filename, data, a.comment, a.minor_edit);
+            uploaded.push({ filename, size: data.length, id: result.id ?? null, warning: result.warning });
           } catch (error) {
-            outcomes.push({ success: false, filename: basename(path), error: error instanceof ApiError ? error.message : "Upload failed" });
+            failed.push({ filename, error: error instanceof Error ? error.message : String(error) });
           }
         }
-        return outcomes;
+        const message = failed.length ? `Uploaded ${uploaded.length} of ${paths.length} attachment(s); ${failed.length} failed` :
+          uploaded.length ? `Uploaded ${uploaded.length} attachment(s) successfully` : "Attachment upload failed";
+        return { message, attachments: { success: Boolean(uploaded.length), content_id: a.content_id, total: paths.length, uploaded, failed } };
       },
     },
     {
@@ -206,12 +232,16 @@ export function confluenceMediaTools(api: Api, cloud: boolean, ensurePage: (id: 
       input: { attachment_id: id },
       async run({ attachment_id }) {
         const path = cloud ? "api/v2/attachments/" : "rest/api/content/";
-        const item = await api.request(path + segment(attachment_id), { query: cloud ? undefined : { expand: "container" } });
-        const page = item.pageId ?? item.blogPostId ?? item.container?.id;
-        if (!page || (!cloud && item.type !== "attachment")) throw new Error("Cannot resolve the attachment's content.");
-        await ensurePage(String(page));
-        const attachment = normalize(item, page);
-        return new MediaResult([blob(attachment, await download(api, attachment, cloud), String(page))]);
+        try {
+          const item = await api.request(path + segment(attachment_id), { query: cloud ? undefined : { expand: "container" } });
+          const page = item.pageId ?? item.blogPostId ?? item.container?.id;
+          if (!page || (!cloud && item.type !== "attachment")) throw new Error("Cannot resolve the attachment's content.");
+          await ensurePage(String(page));
+          const attachment = normalize(item, page);
+          return new MediaResult([blob(attachment, await download(api, attachment, cloud), attachment_id)]);
+        } catch (error) {
+          return new MediaResult([text({ success: false, attachment_id, error: error instanceof Error ? error.message : String(error) })]);
+        }
       },
     },
     ...[false, true].map<Tool>(images => ({

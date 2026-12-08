@@ -30,6 +30,8 @@
     "entities": "9.0.0",
     "express": "5.3.0",
     "marked": "15.0.12",
+    "pac-resolver": "9.0.2",
+    "quickjs-wasi": "3.7.1",
     "saxes": "6.0.0",
     "socks": "2.8.11",
     "turndown": "7.2.5",

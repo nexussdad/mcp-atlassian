@@ -50,6 +50,7 @@ jobs:
           mv artifacts/*.tgz artifacts/mcp-atlassian.tgz
           npm install --global --prefix "$RUNNER_TEMP/npm-cli" ./artifacts/mcp-atlassian.tgz
           node scripts/smoke-stdio.mjs "$RUNNER_TEMP/npm-cli/bin/mcp-atlassian"
+          MCP_TEST_EXECUTABLE="$RUNNER_TEMP/npm-cli/bin/mcp-atlassian" node --test tests/compat.test.mjs
       - name: Build the container and connect over stdio
         run: |
           docker build -t mcp-atlassian:test .
@@ -84,6 +85,10 @@ jobs:
           artifacts/mcp-atlassian-* --licenses > "$RUNNER_TEMP/bundled-notices.txt"
           grep -q '^Node.js v' "$RUNNER_TEMP/bundled-notices.txt"
           grep -q '^@modelcontextprotocol/sdk ' "$RUNNER_TEMP/bundled-notices.txt"
+      - name: Compare the Linux executable with the upstream call fixtures
+        if: runner.os == 'Linux'
+        shell: bash
+        run: MCP_TEST_EXECUTABLE="$(ls artifacts/mcp-atlassian-*)" node --test tests/compat.test.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: native-binary-${{ matrix.runner }}

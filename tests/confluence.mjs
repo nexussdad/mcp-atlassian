@@ -42,7 +42,7 @@ test('Confluence Cloud reads via v2 and renders markdown or preserves storage', 
   const page = { id: '123', version: { number: 10 }, body: { storage: { value: '<h1>Intro</h1>' } } };
   const { call, requests } = await fixture(t, cloud, [page, { results: [] }, page, { results: [] }]);
   const first = await call('get_page', { page_id: 'https://example.atlassian.net/wiki/spaces/TEAM/pages/123/title' });
-  assert.deepEqual(first.metadata.content, { value: '# Intro', format: 'markdown' });
+  assert.deepEqual(first.metadata.content, { value: 'Intro\n=====', format: 'markdown' });
   assert.equal(requests[0].path, '/wiki/api/v2/pages/123');
   assert.deepEqual(requests[0].query, { 'body-format': 'storage' });
   assert.equal(requests[0].auth, 'Basic ' + Buffer.from('email:token').toString('base64'));
@@ -62,8 +62,25 @@ test('Confluence Cloud resolves space IDs by exact key before creating a page', 
   assert.equal(requests[1].path, '/wiki/api/v2/pages');
   assert.deepEqual(requests[1].body, {
     title: 'Intro', status: 'current', spaceId: '2', parentId: '12',
-    body: { representation: 'storage', value: '<h1>Test</h1>\n' },
+    body: { representation: 'storage', value: '<h1>Test</h1>' },
   });
+});
+
+test('Data Center page writes retain editable Confluence tasks, attachments, anchors and tables', async t => {
+  const { call, requests } = await fixture(t, {}, [{ id: '5', title: 'Release' }]);
+  const content = [
+    '## Release', '- [x] **Prepare**\n- [ ] Publish', '![Preview](fixture.png)',
+    '```javascript\nconst ready = true;\n```', '| A |\n| --- |\n| B |',
+  ].join('\n\n');
+  await call('create_page', { space_key: 'DOC', title: 'Release', content, enable_heading_anchors: true, table_layout: 'wide' });
+  const storage = requests[0].body.body.storage.value.replace(/<ac:task-uuid>[a-f0-9-]{36}<\/ac:task-uuid>/g, '');
+  assert.equal(storage, '<h2><ac:structured-macro ac:name="anchor" ac:schema-version="1"><ac:parameter ac:name="">release</ac:parameter></ac:structured-macro>Release</h2>' +
+    '<ac:task-list><ac:task><ac:task-id>1</ac:task-id><ac:task-status>complete</ac:task-status><ac:task-body><strong>Prepare</strong></ac:task-body></ac:task>' +
+    '<ac:task><ac:task-id>2</ac:task-id><ac:task-status>incomplete</ac:task-status><ac:task-body>Publish</ac:task-body></ac:task></ac:task-list>' +
+    '<p><ac:image ac:alt="Preview"><ri:attachment ri:filename="fixture.png"/></ac:image></p>' +
+    '<ac:structured-macro ac:name="code" ac:schema-version="1"><ac:parameter ac:name="language">js</ac:parameter>' +
+    '<ac:plain-text-body><![CDATA[const ready = true;]]></ac:plain-text-body></ac:structured-macro>' +
+    '<table data-table-width="960" data-layout="wide"><thead><tr><th><p>A</p></th></tr></thead><tbody><tr><td><p>B</p></td></tr></tbody></table>');
 });
 
 test('Data Center updates use v1 storage and optimistic concurrency', async t => {
@@ -152,24 +169,28 @@ test('Cloud template creation refuses an unverified template', async t => {
 });
 
 test('Cloud copying uses a destination space and Cloud move uses the position API', async t => {
-  const { call, requests } = await fixture(t, cloud, [{ id: '3' }, {}]);
-  await call('copy_page', { source_page_id: '1', destination_space_key: 'ABC', new_title: 'Copy' });
+  const { call, requests } = await fixture(t, cloud, [{ id: '3' }, { id: '3', title: 'Copy' }, { results: [] }, {},
+    { id: '1', title: 'Moved' }, { results: [] }]);
+  const copied = await call('copy_page', { source_page_id: '1', destination_space_key: 'ABC', new_title: 'Copy' });
+  assert.equal(copied.page.title, 'Copy');
   assert.equal(requests[0].path, '/wiki/rest/api/content/1/copy');
   assert.deepEqual(requests[0].body, { pageTitle: 'Copy', destination: { type: 'space', value: 'ABC' },
     copyAttachments: true, copyPermissions: false, copyProperties: false, copyLabels: false });
-  await call('move_page', { page_id: '1', target_parent_id: '2', position: 'above' });
-  assert.equal(requests[1].path, '/wiki/rest/api/content/1/move/before/2');
-  assert.equal(requests[1].method, 'PUT');
+  const moved = await call('move_page', { page_id: '1', target_parent_id: '2', position: 'above' });
+  assert.equal(moved.page.title, 'Moved');
+  assert.equal(requests[3].path, '/wiki/rest/api/content/1/move/before/2');
+  assert.equal(requests[3].method, 'PUT');
 });
 
-test('Data Center page moves preserve storage and carry a version', async t => {
-  const page = { title: 'A', version: { number: 3 }, body: { storage: { value: '<ac:example />' } }, space: { key: 'DOC' } };
-  const { call, requests } = await fixture(t, {}, [page, { space: { key: 'DOC' } }, { id: '1' }]);
-  await call('move_page', { page_id: '1', target_parent_id: '2' });
-  assert.equal(requests[2].method, 'PUT');
-  assert.equal(requests[2].path, '/confluence/rest/api/content/1');
-  assert.deepEqual(requests[2].body, { type: 'page', title: 'A', version: { number: 4 }, ancestors: [{ id: '2' }],
-    body: { storage: { value: '<ac:example />', representation: 'storage' } } });
+test('Data Center page moves use the legacy action and verify the parent and space', async t => {
+  const page = { id: '1', title: 'A', ancestors: [{ id: '2' }], space: { key: 'DOC' } };
+  const { call, requests } = await fixture(t, {}, [{ space: { key: 'DOC' } }, {}, page, page, { results: [] }]);
+  const moved = await call('move_page', { page_id: '1', target_parent_id: '2' });
+  assert.equal(moved.page.space.key, 'DOC');
+  assert.equal(requests[1].method, 'POST');
+  assert.equal(requests[1].path, '/confluence/pages/movepage.action');
+  assert.deepEqual(requests[1].query, { spaceKey: 'DOC', pageId: '1', targetId: '2', position: 'append' });
+  assert.deepEqual(requests[2].query, { expand: 'space,ancestors' });
 });
 
 test('Cloud permission checks and analytics use read operations', async t => {

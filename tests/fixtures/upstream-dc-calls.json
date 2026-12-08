@@ -8,6 +8,13 @@
         "released": false,
         "archived": false
       }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/project/OPS/versions",
+        "body": null
+      }
     ]
   },
   "jira_get_project_issue_types": {
@@ -25,6 +32,18 @@
         "description": null,
         "subtask": false
       }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes?maxResults=50",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes?maxResults=50&startAt=1",
+        "body": null
+      }
     ]
   },
   "jira_get_create_fields": {
@@ -38,6 +57,13 @@
           "type": "string"
         }
       }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes/8?maxResults=50",
+        "body": null
+      }
     ]
   },
   "jira_move_issues_to_backlog": {
@@ -48,7 +74,19 @@
         "OPS-2",
         "OPS-3"
       ]
-    }
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/agile/1.0/backlog/issue",
+        "body": {
+          "issues": [
+            "OPS-2",
+            "OPS-3"
+          ]
+        }
+      }
+    ]
   },
   "confluence_get_labels": {
     "error": false,
@@ -58,6 +96,13 @@
         "name": "existing",
         "prefix": "global",
         "label": ""
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/label",
+        "body": null
       }
     ]
   },
@@ -75,6 +120,21 @@
         "name": "reviewed",
         "prefix": "global",
         "label": ""
+      }
+    ],
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/wiki/rest/api/content/42/label",
+        "body": {
+          "prefix": "global",
+          "name": "reviewed"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/label",
+        "body": null
       }
     ]
   },
@@ -95,6 +155,18 @@
         "location": "inline",
         "original_selection": "Fixture selection"
       }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42?expand=space",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/child/comment?depth=all&expand=body.view.value%2Cversion%2Ccontainer%2Cancestors%2Cextensions.inlineProperties%2Cextensions.resolution&id=42&limit=25&start=0",
+        "body": null
+      }
     ]
   },
   "confluence_get_inline_comments": {
@@ -113,13 +185,33 @@
           "original_selection": "Fixture selection"
         }
       ]
-    }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42?expand=space",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/child/comment?depth=all&expand=body.view.value%2Cversion%2Ccontainer%2Cancestors%2Cextensions.inlineProperties%2Cextensions.resolution&id=42&limit=25&start=0",
+        "body": null
+      }
+    ]
   },
   "confluence_get_labels 404": {
-    "error": true
+    "error": true,
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/404/label",
+        "body": null
+      }
+    ]
   },
   "jira_get_project_versions invalid": {
-    "error": true
+    "error": true,
+    "requests": []
   },
   "jira_get_issue": {
     "error": false,
@@ -166,6 +258,2145 @@
           "value": "Hello viewer",
           "format": "markdown"
         }
+      }
+    }
+  },
+  "confluence_get_page rich storage": {
+    "error": false,
+    "data": {
+      "metadata": {
+        "id": "77",
+        "title": "Rich storage",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=77",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 1,
+        "attachments": [],
+        "content": {
+          "value": "Release\n-------\n\n| Service | Status |\n| --- | --- |\n| Jira | [Ready] |\n\n```javascript\nif (ready) {\n  console.log(\"go\");\n}\n```\n\n> **Release note**\n>\n> Tested on **Data Center**.\n\nPreview: ![fixture.png]({fixture_origin}/wiki/download/attachments/77/fixture.png)",
+          "format": "markdown"
+        }
+      }
+    }
+  },
+  "jira_get_worklog": {
+    "error": false,
+    "data": {
+      "worklogs": [
+        {
+          "id": "1",
+          "comment": "Worked",
+          "created": "2026-11-25 10:00:00+00:00",
+          "updated": "2026-11-25 10:00:00+00:00",
+          "started": "2026-11-25 09:00:00+00:00",
+          "time_spent": "30m",
+          "time_spent_seconds": 1800,
+          "author": "Fixture User"
+        },
+        {
+          "id": "2",
+          "comment": "Worked",
+          "created": "2026-11-25 10:00:00+00:00",
+          "updated": "2026-11-25 10:00:00+00:00",
+          "started": "2026-11-25 09:00:00+00:00",
+          "time_spent": "30m",
+          "time_spent_seconds": 1800,
+          "author": "Fixture User"
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-2/worklog?maxResults=100&startAt=0",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-2/worklog?maxResults=100&startAt=1",
+        "body": null
+      }
+    ]
+  },
+  "jira_add_worklog": {
+    "error": false,
+    "data": {
+      "message": "Worklog added successfully",
+      "worklog": {
+        "id": "1",
+        "comment": "Worked",
+        "created": "2026-11-25 10:00:00+00:00",
+        "updated": "2026-11-25 10:00:00+00:00",
+        "started": "2026-11-25 09:00:00+00:00",
+        "time_spent": "1h 30m",
+        "time_spent_seconds": 5400,
+        "author": "Fixture User",
+        "original_estimate_updated": true,
+        "remaining_estimate_updated": true
+      }
+    },
+    "requests": [
+      {
+        "method": "PUT",
+        "path": "/jira/rest/api/2/issue/OPS-2?notifyUsers=true",
+        "body": {
+          "update": {
+            "timetracking": {
+              "originalEstimate": "4h"
+            }
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/2/issue/OPS-2/worklog?adjustEstimate=new&newEstimate=2h",
+        "body": {
+          "timeSpentSeconds": 5400
+        }
+      }
+    ]
+  },
+  "jira_get_transitions": {
+    "error": false,
+    "data": [
+      {
+        "id": "3",
+        "name": "Start",
+        "to": {
+          "id": "2",
+          "name": "In Progress",
+          "statusCategory": {
+            "id": "4",
+            "key": "indeterminate",
+            "name": "In Progress"
+          }
+        },
+        "to_status": "In Progress",
+        "has_screen": true,
+        "is_conditional": false,
+        "required_fields": [
+          {
+            "key": "customfield_123",
+            "name": "Priority",
+            "schema": {
+              "type": "option"
+            },
+            "allowed_values": [
+              {
+                "id": "7",
+                "value": "High",
+                "name": "High"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-2/transitions?expand=transitions.fields",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_issue_watchers": {
+    "error": false,
+    "data": {
+      "issue_key": "OPS-2",
+      "watcher_count": 1,
+      "is_watching": true,
+      "watchers": [
+        {
+          "account_id": null,
+          "display_name": "Fixture User",
+          "name": "fixture",
+          "email": "fixture@example.test",
+          "avatar_url": null,
+          "key": "fixture-key"
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-2/watchers",
+        "body": null
+      }
+    ]
+  },
+  "jira_add_watcher": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "User 'fixture' added as watcher to OPS-2",
+      "issue_key": "OPS-2",
+      "user": "fixture"
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/2/issue/OPS-2/watchers",
+        "body": "fixture"
+      }
+    ]
+  },
+  "jira_remove_watcher": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "User 'fixture' removed from watching OPS-2",
+      "issue_key": "OPS-2",
+      "user": "fixture"
+    },
+    "requests": [
+      {
+        "method": "DELETE",
+        "path": "/jira/rest/api/2/issue/OPS-2/watchers?username=fixture",
+        "body": null
+      }
+    ]
+  },
+  "jira_search_assignable_users": {
+    "error": false,
+    "data": {
+      "success": true,
+      "count": 1,
+      "users": [
+        {
+          "account_id": null,
+          "display_name": "Fixture User",
+          "name": "fixture",
+          "email": "fixture@example.test",
+          "avatar_url": null,
+          "key": "fixture-key"
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/user/assignable/search?maxResults=20&project=OPS&startAt=0&username=Fixture",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_user_profile": {
+    "error": false,
+    "data": {
+      "success": true,
+      "user": {
+        "account_id": null,
+        "display_name": "Fixture User",
+        "name": "fixture",
+        "email": "fixture@example.test",
+        "avatar_url": null,
+        "key": "fixture-key",
+        "groups": {
+          "size": 1,
+          "items": [
+            {
+              "name": "jira-users"
+            }
+          ]
+        },
+        "applicationRoles": {
+          "size": 0
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/myself?expand=groups%2CapplicationRoles",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_issue_dates": {
+    "error": false,
+    "data": {
+      "issue_key": "OPS-8",
+      "created": "2026-11-23T09:00:00+00:00",
+      "updated": "2026-11-23T16:00:00+00:00",
+      "due_date": "2026-11-23T00:00:00",
+      "resolution_date": "2026-11-23T16:00:00+00:00",
+      "current_status": "Done",
+      "status_changes": [
+        {
+          "status": "Open",
+          "entered_at": "2026-11-23T09:00:00+00:00",
+          "exited_at": "2026-11-23T10:30:00+00:00",
+          "duration_minutes": 90,
+          "duration_formatted": "1h 30m"
+        },
+        {
+          "status": "In Progress",
+          "entered_at": "2026-11-23T10:30:00+00:00",
+          "exited_at": "2026-11-23T16:00:00+00:00",
+          "duration_minutes": 330,
+          "duration_formatted": "5h 30m",
+          "transitioned_by": "Fixture User"
+        },
+        {
+          "status": "Done",
+          "entered_at": "2026-11-23T16:00:00+00:00",
+          "transitioned_by": "Fixture User"
+        }
+      ],
+      "status_summary": [
+        {
+          "status": "In Progress",
+          "total_duration_minutes": 330,
+          "total_duration_formatted": "5h 30m",
+          "visit_count": 1
+        },
+        {
+          "status": "Open",
+          "total_duration_minutes": 90,
+          "total_duration_formatted": "1h 30m",
+          "visit_count": 1
+        },
+        {
+          "status": "Done",
+          "total_duration_minutes": 0,
+          "total_duration_formatted": "0m",
+          "visit_count": 1
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-8?expand=changelog&fields=status%2Ccreated%2Cupdated%2Cduedate%2Cresolutiondate&updateHistory=true",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_issue_sla": {
+    "error": false,
+    "data": {
+      "issue_key": "OPS-8",
+      "metrics": {
+        "cycle_time": {
+          "calculated": true,
+          "value_minutes": 420,
+          "formatted": "7h 0m"
+        },
+        "lead_time": {
+          "value_minutes": 420,
+          "formatted": "7h 0m",
+          "is_resolved": true
+        },
+        "time_in_status": {
+          "statuses": [
+            {
+              "status": "In Progress",
+              "value_minutes": 330,
+              "formatted": "5h 30m",
+              "percentage": 78.57,
+              "visit_count": 1
+            },
+            {
+              "status": "Open",
+              "value_minutes": 90,
+              "formatted": "1h 30m",
+              "percentage": 21.43,
+              "visit_count": 1
+            },
+            {
+              "status": "Done",
+              "value_minutes": 0,
+              "formatted": "0m",
+              "percentage": 0,
+              "visit_count": 1
+            }
+          ],
+          "total_minutes": 420
+        },
+        "due_date_compliance": {
+          "status": "met",
+          "margin_minutes": 479,
+          "formatted_margin": "7h 59m early"
+        },
+        "resolution_time": {
+          "calculated": true,
+          "value_minutes": 330,
+          "formatted": "5h 30m"
+        },
+        "first_response_time": {
+          "calculated": true,
+          "value_minutes": 90,
+          "formatted": "1h 30m",
+          "response_type": "transition"
+        }
+      },
+      "raw_dates": {
+        "created": "2026-11-23T09:00:00+00:00",
+        "updated": "2026-11-23T16:00:00+00:00",
+        "due_date": "2026-11-23T00:00:00",
+        "resolution_date": "2026-11-23T16:00:00+00:00",
+        "current_status": "Done",
+        "status_changes": [
+          {
+            "status": "Open",
+            "entered_at": "2026-11-23T09:00:00+00:00",
+            "exited_at": "2026-11-23T10:30:00+00:00"
+          },
+          {
+            "status": "In Progress",
+            "entered_at": "2026-11-23T10:30:00+00:00",
+            "exited_at": "2026-11-23T16:00:00+00:00",
+            "transitioned_by": "Fixture User"
+          },
+          {
+            "status": "Done",
+            "entered_at": "2026-11-23T16:00:00+00:00",
+            "transitioned_by": "Fixture User"
+          }
+        ]
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-8?expand=changelog&fields=status%2Ccreated%2Cupdated%2Cduedate%2Cresolutiondate&updateHistory=true",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/status",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_service_desk_for_project": {
+    "error": false,
+    "data": {
+      "project_key": "OPS",
+      "service_desk": {
+        "id": "4",
+        "project_key": "OPS",
+        "project_name": "Operations",
+        "project_id": "123"
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/servicedeskapi/servicedesk?limit=50&start=0",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_service_desk_queues": {
+    "error": false,
+    "data": {
+      "service_desk_id": "4",
+      "start": 0,
+      "limit": 50,
+      "size": 1,
+      "is_last_page": true,
+      "queues": [
+        {
+          "id": "47",
+          "name": "Fixture queue",
+          "issue_count": 1,
+          "jql": "project = OPS",
+          "fields": [
+            "summary"
+          ]
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/servicedeskapi/servicedesk/4/queue?includeCount=true&limit=50&start=0",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_queue_issues": {
+    "error": false,
+    "data": {
+      "service_desk_id": "4",
+      "queue_id": "47",
+      "start": 0,
+      "limit": 1,
+      "size": 1,
+      "is_last_page": true,
+      "issues": [
+        {
+          "id": "9",
+          "key": "OPS-2",
+          "fields": {
+            "summary": "Fixture issue"
+          }
+        }
+      ],
+      "queue": {
+        "id": "47",
+        "name": "Fixture queue",
+        "issue_count": 1,
+        "jql": "project = OPS",
+        "fields": [
+          "summary"
+        ]
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/servicedeskapi/servicedesk/4/queue/47?includeCount=true",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/servicedeskapi/servicedesk/4/queue/47/issue?limit=1&start=0",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_request_types": {
+    "error": false,
+    "data": {
+      "service_desk_id": "4",
+      "start": 0,
+      "limit": 50,
+      "size": 1,
+      "is_last_page": true,
+      "request_types": [
+        {
+          "id": "23",
+          "name": "Request help",
+          "description": "Fixture request",
+          "help_text": "Ask for help",
+          "issue_type_id": "8",
+          "group_ids": [
+            "10"
+          ]
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/servicedeskapi/servicedesk/4/requesttype?limit=50&start=0",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_request_type_fields": {
+    "error": false,
+    "data": {
+      "service_desk_id": "4",
+      "request_type_id": "23",
+      "fields": [
+        {
+          "field_id": "summary",
+          "name": "Summary",
+          "required": true,
+          "supports_multiple": false,
+          "visible": true,
+          "jira_schema": {
+            "type": "string"
+          }
+        },
+        {
+          "field_id": "customfield_4",
+          "name": "Region",
+          "required": false,
+          "supports_multiple": false,
+          "jira_schema": {
+            "type": "option"
+          },
+          "valid_values": [
+            {
+              "value": "23",
+              "label": "East"
+            }
+          ]
+        }
+      ],
+      "can_raise_on_behalf_of": false,
+      "can_add_request_participants": true
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/servicedeskapi/servicedesk/4/requesttype/23/field",
+        "body": null
+      }
+    ]
+  },
+  "jira_create_customer_request": {
+    "error": false,
+    "data": {
+      "request_id": "9",
+      "request_key": "OPS-2",
+      "portal_url": "{fixture_origin}/jira/servicedesk/customer/portal/4/OPS-2",
+      "created_mode": "created_direct",
+      "links": {
+        "web": "/servicedesk/customer/portal/4/OPS-2"
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/servicedeskapi/servicedesk/4/requesttype/23/field",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "path": "/jira/rest/servicedeskapi/request",
+        "body": {
+          "serviceDeskId": "4",
+          "requestTypeId": "23",
+          "requestFieldValues": {
+            "summary": "Test",
+            "customfield_4": {
+              "id": "23"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "confluence_get_space_page_tree": {
+    "error": false,
+    "data": {
+      "space_key": "OPS",
+      "total_pages": 2,
+      "has_more": false,
+      "pages": [
+        {
+          "id": "10",
+          "title": "Parent",
+          "parent_id": null,
+          "position": 2,
+          "depth": 0
+        },
+        {
+          "id": "11",
+          "title": "Child",
+          "parent_id": "10",
+          "position": 4,
+          "depth": 1
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content?expand=ancestors&limit=2&spaceKey=OPS&type=page",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content?expand=ancestors&limit=1&spaceKey=OPS&start=1&type=page",
+        "body": null
+      }
+    ]
+  },
+  "confluence_get_space_page_tree truncated": {
+    "error": false,
+    "data": {
+      "space_key": "OPS",
+      "total_pages": 1,
+      "has_more": true,
+      "pages": [
+        {
+          "id": "10",
+          "title": "Parent",
+          "parent_id": null,
+          "position": 2,
+          "depth": 0
+        }
+      ],
+      "next_start": 1,
+      "hint": "Results truncated at 1 pages. Increase limit to see more."
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content?expand=ancestors&limit=1&spaceKey=OPS&type=page",
+        "body": null
+      }
+    ]
+  },
+  "jira_search": {
+    "error": false,
+    "data": {
+      "total": 1,
+      "start_at": 0,
+      "max_results": 10,
+      "issues": [
+        {
+          "id": "9",
+          "key": "OPS-2",
+          "summary": "Fixture issue",
+          "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+          "status": {
+            "name": "Open"
+          }
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/search?fields=summary%2Cstatus&jql=project+%3D+OPS&maxResults=10&startAt=0",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_project_issues": {
+    "error": false,
+    "data": {
+      "total": 1,
+      "start_at": 0,
+      "max_results": 10,
+      "issues": [
+        {
+          "id": "9",
+          "key": "OPS-2",
+          "summary": "Fixture issue",
+          "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+          "description": "Hello *friend*",
+          "status": {
+            "name": "Open"
+          },
+          "issue_type": {
+            "name": "Task"
+          },
+          "priority": {
+            "name": "High"
+          },
+          "assignee": {
+            "display_name": "Unassigned"
+          },
+          "labels": [
+            "fixture"
+          ]
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/search?fields=assignee%2Ccreated%2Cdescription%2Cissuetype%2Clabels%2Cpriority%2Creporter%2Cstatus%2Csummary%2Cupdated%2Cversions&jql=project+%3D+%22OPS%22&maxResults=10&startAt=0",
+        "body": null
+      }
+    ]
+  },
+  "jira_search_fields": {
+    "error": false,
+    "data": [
+      {
+        "id": "customfield_10000",
+        "name": "Region",
+        "custom": true,
+        "schema": {
+          "type": "option",
+          "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select"
+        }
+      },
+      {
+        "id": "summary",
+        "name": "Summary",
+        "schema": {
+          "type": "string",
+          "system": "summary"
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/field",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_project_components": {
+    "error": false,
+    "data": [
+      {
+        "id": "12",
+        "name": "Infrastructure",
+        "description": "Fixture component"
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/project/OPS/components",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_all_projects": {
+    "error": false,
+    "data": [
+      {
+        "key": "OPS",
+        "name": "Operations",
+        "description": "Operations project",
+        "lead": {
+          "account_id": null,
+          "display_name": "Fixture User",
+          "name": "fixture",
+          "email": "fixture@example.test",
+          "avatar_url": null,
+          "key": "fixture-key"
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/project?expand=description",
+        "body": null
+      }
+    ]
+  },
+  "jira_search_projects": {
+    "error": false,
+    "data": [
+      {
+        "key": "OPS",
+        "id": "123",
+        "name": "Operations",
+        "description": "Operations project",
+        "projectTypeKey": "software",
+        "lead": {
+          "name": "fixture",
+          "key": "fixture-key",
+          "displayName": "Fixture User",
+          "emailAddress": "fixture@example.test",
+          "active": true
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/projects/picker?maxResults=20&query=Operations",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_link_types": {
+    "error": false,
+    "data": [
+      {
+        "id": "4",
+        "name": "Blocks",
+        "inward": "is blocked by",
+        "outward": "blocks"
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issueLinkType",
+        "body": null
+      }
+    ]
+  },
+  "jira_add_comment": {
+    "error": false,
+    "data": {
+      "id": "14",
+      "body": "First comment",
+      "created": "2026-11-23 11:00:00+00:00",
+      "author": "Fixture User"
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/2/issue/OPS-2/comment",
+        "body": {
+          "body": "First comment"
+        }
+      }
+    ]
+  },
+  "jira_edit_comment": {
+    "error": false,
+    "data": {
+      "id": "14",
+      "body": "Updated comment",
+      "updated": "2026-11-23 12:00:00+00:00",
+      "author": "Fixture User"
+    },
+    "requests": [
+      {
+        "method": "PUT",
+        "path": "/jira/rest/api/2/issue/OPS-2/comment/14?notifyUsers=true",
+        "body": {
+          "body": "Updated comment"
+        }
+      }
+    ]
+  },
+  "jira_create_remote_issue_link": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "Remote link created for issue OPS-2",
+      "issue_key": "OPS-2",
+      "link_title": "Notes",
+      "link_url": "https://example.test/notes",
+      "relationship": ""
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/2/issue/OPS-2/remotelink",
+        "body": {
+          "object": {
+            "url": "https://example.test/notes",
+            "title": "Notes"
+          }
+        }
+      }
+    ]
+  },
+  "jira_create_issue_link": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "Link created between OPS-2 and OPS-3",
+      "link_type": "Blocks",
+      "inward_issue": "OPS-2",
+      "outward_issue": "OPS-3"
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/2/issueLink",
+        "body": {
+          "type": {
+            "name": "Blocks"
+          },
+          "inwardIssue": {
+            "key": "OPS-2"
+          },
+          "outwardIssue": {
+            "key": "OPS-3"
+          }
+        }
+      }
+    ]
+  },
+  "jira_remove_issue_link": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "Link with ID 7 has been removed",
+      "link_id": "7"
+    },
+    "requests": [
+      {
+        "method": "DELETE",
+        "path": "/jira/rest/api/2/issueLink/7",
+        "body": null
+      }
+    ]
+  },
+  "confluence_search": {
+    "error": false,
+    "data": [
+      {
+        "id": "42",
+        "title": "Fixture page",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=42",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 1,
+        "attachments": [],
+        "content": {
+          "value": "Hello **world**",
+          "format": "view"
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/search?cql=siteSearch+%7E+%22Fixture+page%22&expand=content.history%2Ccontent.version&limit=10&start=0",
+        "body": null
+      }
+    ]
+  },
+  "confluence_search_user": {
+    "error": false,
+    "data": [
+      {
+        "entity_type": "user",
+        "title": "Fixture User",
+        "score": 0,
+        "user": {
+          "account_id": null,
+          "display_name": "Fixture User",
+          "email": null,
+          "profile_picture": "/images/avatar.png",
+          "is_active": true
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/group/confluence-users/member?limit=200&start=0",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/group/confluence-users/member?limit=200&start=1",
+        "body": null
+      }
+    ]
+  },
+  "confluence_get_page_children": {
+    "error": false,
+    "data": {
+      "parent_id": "42",
+      "count": 1,
+      "limit_requested": 25,
+      "start_requested": 0,
+      "results": [
+        {
+          "id": "10",
+          "title": "Parent",
+          "type": "page",
+          "created": "",
+          "updated": "",
+          "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=10",
+          "space": {
+            "key": "OPS",
+            "name": "Operations"
+          },
+          "version": 1,
+          "attachments": [],
+          "content": {
+            "value": "Parent content",
+            "format": "markdown"
+          }
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/child/page?expand=version%2Chistory%2Cbody.storage&limit=25&start=0",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/child/folder?expand=version%2Chistory%2Cbody.storage&limit=25&start=0",
+        "body": null
+      }
+    ]
+  },
+  "confluence_get_page_history": {
+    "error": false,
+    "data": {
+      "id": "42",
+      "title": "Fixture page",
+      "type": "page",
+      "created": "",
+      "updated": "",
+      "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=42",
+      "space": {
+        "key": "OPS",
+        "name": "Operations"
+      },
+      "version": 1,
+      "attachments": [],
+      "content": {
+        "value": "Before",
+        "format": "markdown"
+      }
+    }
+  },
+  "confluence_get_page_diff": {
+    "error": false,
+    "data": {
+      "page_id": "42",
+      "title": "Fixture page",
+      "from_version": 1,
+      "to_version": 2,
+      "diff": "--- v1\n+++ v2\n@@ -1 +1 @@\n-Before\n+After"
+    }
+  },
+  "confluence_get_page_views": {
+    "error": false,
+    "data": {
+      "error": "Page view analytics is only available for Confluence Cloud. Server/Data Center instances do not support the Analytics API.",
+      "page_id": "42"
+    },
+    "requests": []
+  },
+  "confluence_get_page_restrictions": {
+    "error": false,
+    "data": {
+      "read": {
+        "users": [
+          "fixture"
+        ],
+        "groups": [
+          "confluence-users"
+        ]
+      },
+      "update": {
+        "users": [],
+        "groups": []
+      }
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/restriction/byOperation",
+        "body": null
+      }
+    ]
+  },
+  "confluence_set_page_restrictions": {
+    "error": false,
+    "data": {
+      "message": "Page restrictions updated successfully",
+      "restrictions": {
+        "read": {
+          "users": [
+            "fixture"
+          ],
+          "groups": []
+        },
+        "update": {
+          "users": [],
+          "groups": []
+        }
+      }
+    },
+    "requests": [
+      {
+        "method": "PUT",
+        "path": "/wiki/rest/api/content/42/restriction",
+        "body": [
+          {
+            "operation": "read",
+            "restrictions": {
+              "user": [
+                {
+                  "type": "known",
+                  "username": "fixture"
+                }
+              ],
+              "group": []
+            }
+          },
+          {
+            "operation": "update",
+            "restrictions": {
+              "user": [],
+              "group": []
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "confluence_create_page": {
+    "error": false,
+    "data": {
+      "message": "Page created successfully",
+      "page": {
+        "id": "43",
+        "title": "New fixture page",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=43",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 1,
+        "attachments": []
+      }
+    }
+  },
+  "confluence_update_page": {
+    "error": false,
+    "data": {
+      "message": "Page updated successfully",
+      "page": {
+        "id": "42",
+        "title": "Updated page",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=42",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 4,
+        "attachments": []
+      }
+    }
+  },
+  "confluence_copy_page": {
+    "error": false,
+    "data": {
+      "message": "Page copied successfully",
+      "page": {
+        "id": "44",
+        "title": "Fixture copy",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=44",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 1,
+        "attachments": [],
+        "content": {
+          "value": "Updated",
+          "format": "markdown"
+        }
+      }
+    }
+  },
+  "confluence_move_page": {
+    "error": false,
+    "data": {
+      "message": "Page moved successfully",
+      "page": {
+        "id": "42",
+        "title": "Updated page",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=42",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 4,
+        "attachments": [],
+        "content": {
+          "value": "Updated",
+          "format": "markdown"
+        },
+        "ancestors": [
+          {
+            "id": "10",
+            "title": "Parent"
+          }
+        ]
+      }
+    }
+  },
+  "confluence_add_comment": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "Comment added successfully",
+      "comment": {
+        "id": "14",
+        "body": "Fixture comment",
+        "created": "",
+        "updated": ""
+      }
+    }
+  },
+  "confluence_delete_page": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "Page 42 deleted successfully"
+    },
+    "requests": [
+      {
+        "method": "DELETE",
+        "path": "/wiki/rest/api/content/42",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_agile_boards": {
+    "error": false,
+    "data": [
+      {
+        "id": "2",
+        "name": "Fixture board",
+        "type": "scrum"
+      }
+    ]
+  },
+  "jira_get_sprints_from_board": {
+    "error": false,
+    "data": [
+      {
+        "id": "8",
+        "name": "Fixture sprint",
+        "state": "future",
+        "goal": "Verify release",
+        "start_date": "2090-12-08T00:00:00Z",
+        "end_date": "2090-12-20T00:00:00Z"
+      }
+    ]
+  },
+  "jira_get_board_issues": {
+    "error": false,
+    "data": {
+      "total": 1,
+      "start_at": 0,
+      "max_results": 10,
+      "issues": [
+        {
+          "id": "9",
+          "key": "OPS-2",
+          "summary": "Fixture issue",
+          "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+          "status": {
+            "name": "Open"
+          }
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/agile/1.0/board/2/issue?expand=version&fields=summary%2Cstatus&jql=project+%3D+OPS&maxResults=10&startAt=0",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_sprint_issues": {
+    "error": false,
+    "data": {
+      "total": 1,
+      "start_at": 0,
+      "max_results": 10,
+      "issues": [
+        {
+          "id": "9",
+          "key": "OPS-2",
+          "summary": "Fixture issue",
+          "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+          "status": {
+            "name": "Open"
+          }
+        }
+      ]
+    }
+  },
+  "jira_create_sprint": {
+    "error": false,
+    "data": {
+      "id": "8",
+      "name": "Fixture sprint",
+      "state": "future",
+      "goal": "Verify release",
+      "start_date": "2090-12-08T00:00:00Z",
+      "end_date": "2090-12-20T00:00:00Z"
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/agile/1.0/sprint",
+        "body": {
+          "name": "Fixture sprint",
+          "originBoardId": "2",
+          "startDate": "2090-12-08T00:00:00Z",
+          "endDate": "2090-12-20T00:00:00Z"
+        }
+      }
+    ]
+  },
+  "jira_update_sprint": {
+    "error": false,
+    "data": {
+      "id": "8",
+      "name": "Fixture sprint",
+      "state": "future",
+      "goal": "Updated goal",
+      "start_date": "2090-12-08T00:00:00Z",
+      "end_date": "2090-12-20T00:00:00Z"
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/agile/1.0/sprint/8",
+        "body": {
+          "goal": "Updated goal"
+        }
+      }
+    ]
+  },
+  "jira_add_issues_to_sprint": {
+    "error": false,
+    "data": {
+      "message": "Successfully added 2 issue(s) to sprint",
+      "sprint_id": "8",
+      "issue_keys": [
+        "OPS-2",
+        "OPS-3"
+      ]
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/agile/1.0/sprint/8/issue",
+        "body": {
+          "issues": [
+            "OPS-2",
+            "OPS-3"
+          ]
+        }
+      }
+    ]
+  },
+  "jira_create_version": {
+    "error": false,
+    "data": {
+      "id": "7",
+      "project": "OPS",
+      "name": "v1",
+      "archived": false,
+      "released": false
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/2/version",
+        "body": {
+          "project": "OPS",
+          "name": "v1"
+        }
+      }
+    ]
+  },
+  "jira_batch_create_versions": {
+    "error": false,
+    "data": [
+      {
+        "success": false,
+        "error": "Item 0: Each version must be an object with at least a 'name' field."
+      },
+      {
+        "success": true,
+        "version": {
+          "id": "7",
+          "project": "OPS",
+          "name": "v2",
+          "archived": false,
+          "released": false
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/2/version",
+        "body": {
+          "project": "OPS",
+          "name": "v2"
+        }
+      }
+    ]
+  },
+  "jira_update_version": {
+    "error": false,
+    "data": {
+      "id": "7",
+      "name": "compat-fixture",
+      "released": true
+    },
+    "requests": [
+      {
+        "method": "PUT",
+        "path": "/jira/rest/api/2/version/7",
+        "body": {
+          "released": true
+        }
+      }
+    ]
+  },
+  "jira_get_project_fields": {
+    "error": false,
+    "data": [
+      {
+        "field_id": "customfield_10000",
+        "name": "Region",
+        "required": false,
+        "schema_type": "option",
+        "custom": true,
+        "issue_types": [
+          "Task"
+        ]
+      },
+      {
+        "field_id": "summary",
+        "name": "Fixture title",
+        "required": true,
+        "schema_type": "string",
+        "custom": false,
+        "issue_types": [
+          "Fixture bug"
+        ]
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes?maxResults=50",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes?maxResults=50&startAt=1",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes/7?maxResults=50",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes/8?maxResults=50",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_field_options": {
+    "error": false,
+    "data": [
+      "East"
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes?maxResults=50",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes?maxResults=50&startAt=1",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/createmeta/OPS/issuetypes/7?maxResults=50",
+        "body": null
+      }
+    ]
+  },
+  "jira_create_issue": {
+    "error": false,
+    "data": {
+      "message": "Issue created successfully",
+      "issue": {
+        "id": "9",
+        "key": "OPS-2",
+        "summary": "Fixture issue",
+        "url": "http://127.0.0.1:1/jira/rest/api/2/issue/9",
+        "description": "Hello *friend*",
+        "status": {
+          "name": "Open"
+        },
+        "issue_type": {
+          "name": "Task"
+        },
+        "priority": {
+          "name": "High"
+        },
+        "assignee": {
+          "display_name": "Unassigned"
+        },
+        "labels": [
+          "fixture"
+        ]
+      }
+    }
+  },
+  "jira_batch_create_issues": {
+    "error": false,
+    "data": {
+      "message": "Issues created successfully",
+      "issues": [
+        {
+          "id": "9",
+          "key": "OPS-2",
+          "summary": "Fixture issue",
+          "url": "http://127.0.0.1:1/jira/rest/api/2/issue/9",
+          "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+          "description": "Hello *friend*",
+          "status": {
+            "name": "Open"
+          },
+          "issue_type": {
+            "name": "Task"
+          },
+          "priority": {
+            "name": "High"
+          },
+          "assignee": {
+            "display_name": "Unassigned"
+          },
+          "labels": [
+            "fixture"
+          ]
+        }
+      ]
+    }
+  },
+  "jira_update_issue": {
+    "error": false,
+    "data": {
+      "message": "Issue updated successfully",
+      "issue": {
+        "id": "9",
+        "key": "OPS-2",
+        "summary": "Fixture issue",
+        "url": "http://127.0.0.1:1/jira/rest/api/2/issue/9",
+        "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+        "description": "Hello **friend**",
+        "status": {
+          "name": "Open"
+        },
+        "issue_type": {
+          "name": "Task"
+        },
+        "priority": {
+          "name": "High"
+        },
+        "assignee": {
+          "display_name": "Unassigned"
+        },
+        "labels": [
+          "fixture"
+        ]
+      },
+      "operations_performed": [
+        "fields_updated"
+      ],
+      "operations_failed": []
+    }
+  },
+  "jira_assign_issue": {
+    "error": false,
+    "data": {
+      "message": "Issue OPS-2 assigned successfully",
+      "issue": {
+        "id": "9",
+        "key": "OPS-2",
+        "summary": "Fixture issue",
+        "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+        "description": "Hello **friend**",
+        "status": {
+          "name": "Open"
+        },
+        "issue_type": {
+          "name": "Task"
+        },
+        "priority": {
+          "name": "High"
+        },
+        "assignee": {
+          "display_name": "Unassigned"
+        },
+        "labels": [
+          "fixture"
+        ]
+      }
+    }
+  },
+  "jira_transition_issue": {
+    "error": false,
+    "data": {
+      "message": "Issue OPS-2 transitioned successfully",
+      "issue": {
+        "id": "9",
+        "key": "OPS-2",
+        "summary": "Fixture issue",
+        "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+        "description": "Hello **friend**",
+        "status": {
+          "name": "Open"
+        },
+        "issue_type": {
+          "name": "Task"
+        },
+        "priority": {
+          "name": "High"
+        },
+        "assignee": {
+          "display_name": "Unassigned"
+        },
+        "labels": [
+          "fixture"
+        ]
+      }
+    }
+  },
+  "jira_link_to_epic": {
+    "error": false,
+    "data": {
+      "message": "Issue OPS-2 has been linked to epic OPS-7.",
+      "issue": {
+        "id": "9",
+        "key": "OPS-2",
+        "summary": "Fixture issue",
+        "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+        "description": "Hello **friend**",
+        "status": {
+          "name": "Open"
+        },
+        "issue_type": {
+          "name": "Task"
+        },
+        "priority": {
+          "name": "High"
+        },
+        "assignee": {
+          "display_name": "Unassigned"
+        },
+        "labels": [
+          "fixture"
+        ]
+      }
+    }
+  },
+  "jira_get_issue_proforma_forms": {
+    "error": false,
+    "data": {
+      "success": false,
+      "error": "Forms API requires a cloud_id. For OAuth, this is automatically retrieved. For other auth types, provide it via ATLASSIAN_OAUTH_CLOUD_ID environment variable or X-Atlassian-Cloud-Id header.",
+      "issue_key": "OPS-2"
+    },
+    "requests": []
+  },
+  "jira_get_proforma_form_details": {
+    "error": false,
+    "data": {
+      "success": false,
+      "error": "Forms API requires a cloud_id. For OAuth, this is automatically retrieved. For other auth types, provide it via ATLASSIAN_OAUTH_CLOUD_ID environment variable or X-Atlassian-Cloud-Id header.",
+      "issue_key": "OPS-2",
+      "form_id": "00c0ffee-a457-4e2b-baa5-acde00887766"
+    },
+    "requests": []
+  },
+  "jira_update_proforma_form_answers": {
+    "error": false,
+    "data": {
+      "success": false,
+      "error": "Forms API requires a cloud_id. For OAuth, this is automatically retrieved. For other auth types, provide it via ATLASSIAN_OAUTH_CLOUD_ID environment variable or X-Atlassian-Cloud-Id header.",
+      "issue_key": "OPS-2",
+      "form_id": "00c0ffee-a457-4e2b-baa5-acde00887766"
+    },
+    "requests": []
+  },
+  "jira_get_project_epic_hierarchy": {
+    "error": false,
+    "data": {
+      "project_key": "OPS",
+      "total_epics": 1,
+      "groups": [
+        {
+          "parent": null,
+          "group_name": "Unlinked",
+          "epics": [
+            {
+              "key": "OPS-2",
+              "summary": "Fixture issue",
+              "status": "Open"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "jira_get_cross_project_dependencies": {
+    "error": false,
+    "data": {
+      "project_key": "OPS",
+      "total_issues_scanned": 1,
+      "total_cross_project_links": 0,
+      "by_project": {}
+    }
+  },
+  "jira_get_issue_development_info": {
+    "error": false,
+    "data": {
+      "issue_key": "OPS-2",
+      "detail": [],
+      "pullRequests": [],
+      "branches": [],
+      "commits": [],
+      "repositories": []
+    }
+  },
+  "jira_get_issues_development_info": {
+    "error": false,
+    "data": [
+      {
+        "issue_key": "OPS-2",
+        "detail": [],
+        "pullRequests": [],
+        "branches": [],
+        "commits": [],
+        "repositories": []
+      }
+    ]
+  },
+  "jira_download_attachments": {
+    "error": false,
+    "blocks": [
+      {
+        "type": "text",
+        "text": {
+          "success": true,
+          "issue_key": "OPS-2",
+          "total": 2,
+          "downloaded": 2,
+          "failed": []
+        }
+      },
+      {
+        "type": "resource",
+        "resource": {
+          "uri": "attachment:///OPS-2/fixture.png",
+          "mimeType": "image/png",
+          "blob": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII="
+        }
+      },
+      {
+        "type": "text",
+        "text": {
+          "success": true,
+          "issue_key": "OPS-2",
+          "filename": "notes.txt",
+          "mime_type": "text/plain",
+          "encoding": "base64",
+          "content": "Rml4dHVyZSBhdHRhY2htZW50Cg=="
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-2?fields=attachment",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/secure/attachment/7/fixture.png",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/secure/attachment/8/notes.txt",
+        "body": null
+      }
+    ]
+  },
+  "jira_get_issue_images": {
+    "error": false,
+    "blocks": [
+      {
+        "type": "text",
+        "text": {
+          "success": true,
+          "issue_key": "OPS-2",
+          "total_images": 1,
+          "downloaded": 1,
+          "failed": []
+        }
+      },
+      {
+        "type": "image",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII=",
+        "mimeType": "image/png"
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/jira/rest/api/2/issue/OPS-2?fields=attachment",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/jira/secure/attachment/7/fixture.png",
+        "body": null
+      }
+    ]
+  },
+  "jira_delete_issue": {
+    "error": false,
+    "data": {
+      "message": "Issue OPS-2 has been deleted successfully."
+    },
+    "requests": [
+      {
+        "method": "DELETE",
+        "path": "/jira/rest/api/2/issue/OPS-2?deleteSubtasks=true",
+        "body": null
+      }
+    ]
+  },
+  "confluence_get_attachments": {
+    "error": false,
+    "data": {
+      "success": true,
+      "content_id": "42",
+      "attachments": [
+        {
+          "id": "55",
+          "type": "attachment",
+          "title": "fixture.png",
+          "container": {
+            "id": "42",
+            "type": "page"
+          },
+          "extensions": {
+            "fileSize": 68,
+            "mediaType": "image/png"
+          },
+          "metadata": {
+            "mediaType": "image/png"
+          },
+          "_links": {
+            "download": "/download/attachments/42/fixture.png"
+          }
+        }
+      ],
+      "total": 1,
+      "start": 0,
+      "limit": 50
+    }
+  },
+  "confluence_download_attachment": {
+    "error": false,
+    "blocks": [
+      {
+        "type": "resource",
+        "resource": {
+          "uri": "attachment:///55/fixture.png",
+          "mimeType": "image/png",
+          "blob": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII="
+        }
+      }
+    ]
+  },
+  "confluence_download_content_attachments": {
+    "error": false,
+    "blocks": [
+      {
+        "type": "text",
+        "text": {
+          "success": true,
+          "content_id": "42",
+          "total": 1,
+          "downloaded": 1,
+          "failed": []
+        }
+      },
+      {
+        "type": "resource",
+        "resource": {
+          "uri": "attachment:///42/fixture.png",
+          "mimeType": "image/png",
+          "blob": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII="
+        }
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/child/attachment?limit=50",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/download/attachments/42/fixture.png",
+        "body": null
+      }
+    ]
+  },
+  "confluence_get_page_images": {
+    "error": false,
+    "blocks": [
+      {
+        "type": "text",
+        "text": {
+          "success": true,
+          "content_id": "42",
+          "total_images": 1,
+          "downloaded": 1,
+          "failed": []
+        }
+      },
+      {
+        "type": "image",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII=",
+        "mimeType": "image/png"
+      }
+    ],
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/content/42/child/attachment?limit=50",
+        "body": null
+      },
+      {
+        "method": "GET",
+        "path": "/wiki/download/attachments/42/fixture.png",
+        "body": null
+      }
+    ]
+  },
+  "confluence_upload_attachment": {
+    "error": false,
+    "data": {
+      "message": "Attachment uploaded successfully",
+      "attachment": {
+        "success": true,
+        "content_id": "42",
+        "filename": "upload.txt",
+        "size": 4,
+        "id": "56"
+      }
+    }
+  },
+  "confluence_delete_attachment": {
+    "error": false,
+    "data": {
+      "message": "Attachment deleted successfully",
+      "attachment_id": "55"
+    }
+  },
+  "confluence_upload_attachments": {
+    "error": false,
+    "data": {
+      "message": "Uploaded 1 attachment(s) successfully",
+      "attachments": {
+        "success": true,
+        "content_id": "42",
+        "total": 1,
+        "uploaded": [
+          {
+            "filename": "upload.txt",
+            "size": 4,
+            "id": "56"
+          }
+        ],
+        "failed": []
+      }
+    }
+  },
+  "confluence_reply_to_comment": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "Reply added successfully",
+      "comment": {
+        "id": "14",
+        "body": "Fixture comment",
+        "created": "",
+        "updated": ""
+      }
+    }
+  },
+  "confluence_add_inline_comment": {
+    "error": false,
+    "data": {
+      "success": true,
+      "message": "Inline comment added successfully",
+      "comment": {
+        "id": "14",
+        "body": "Fixture comment",
+        "created": "",
+        "updated": ""
+      }
+    }
+  },
+  "confluence_update_page_section": {
+    "error": false,
+    "data": {
+      "message": "Section 'Details' updated successfully",
+      "page": {
+        "id": "10",
+        "title": "Parent",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=10",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 2,
+        "attachments": []
+      }
+    }
+  },
+  "confluence_list_page_templates": {
+    "error": true,
+    "requests": []
+  },
+  "confluence_get_page_template": {
+    "error": true,
+    "requests": []
+  },
+  "confluence_create_page_from_template": {
+    "error": true,
+    "requests": []
+  },
+  "confluence_check_content_permissions": {
+    "error": true,
+    "requests": []
+  },
+  "confluence_get_space_permissions": {
+    "error": true,
+    "requests": []
+  },
+  "confluence_create_page rich Markdown": {
+    "error": false,
+    "data": {
+      "message": "Page created successfully",
+      "page": {
+        "id": "45",
+        "title": "Rich Markdown",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=45",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 1,
+        "attachments": []
       }
     }
   }

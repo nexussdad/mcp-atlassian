@@ -43,7 +43,7 @@ test("Cloud search uses enhanced JQL, composes project and order, and returns th
   const jira = client(t, "cloud", [{ body: { issues: [], nextPageToken: "opaque" } }]);
   const result = await jira.call("search", {
     jql: 'status = Open OR summary ~ "ORDER BY" ORDER BY created DESC',
-    projects_filter: "A,B", page_token: "prior", expand: "names,schema", fields: "summary, status",
+    projects_filter: "A,B", page_token: "prior", start_at: 5, expand: "names,schema", fields: "summary, status",
   });
   assert.equal(result.next_page_token, "opaque");
   assert.equal(jira.requests[0].url.pathname, "/context/rest/api/3/search/jql");
@@ -52,7 +52,7 @@ test("Cloud search uses enhanced JQL, composes project and order, and returns th
     jql: '(status = Open OR summary ~ "ORDER BY") AND (project in ("A", "B")) ORDER BY created DESC',
     fields: ["summary", "status"], nextPageToken: "prior", maxResults: 10, expand: "names,schema",
   });
-  await assert.rejects(jira.call("search", { jql: "", start_at: 5 }), /page_token/);
+  assert.equal(result.start_at, 0);
 });
 
 test("Data Center project search uses offset and preserves deployment context", async t => {
@@ -61,9 +61,8 @@ test("Data Center project search uses offset and preserves deployment context", 
   assert.equal(result.start_at, 20);
   assert.equal(jira.requests[0].url.pathname, "/context/rest/api/2/search");
   assert.equal(jira.requests[0].auth, "Bearer test-pat");
-  assert.equal(jira.requests[0].body.startAt, 20);
-  assert.equal(jira.requests[0].body.jql, 'project = "OPS"');
-  await assert.rejects(jira.call("search", { jql: "", page_token: "cursor" }), /start_at/);
+  assert.equal(jira.requests[0].url.searchParams.get('startAt'), '20');
+  assert.equal(jira.requests[0].url.searchParams.get('jql'), 'project = "OPS"');
 });
 
 test("a Jira Cloud issue creation uses ADF, additional fields, and account ID", async t => {
@@ -82,13 +81,15 @@ test("a Jira Cloud issue creation uses ADF, additional fields, and account ID", 
 });
 
 test("explicit internal JSM comments use the service desk endpoint even on Cloud", async t => {
-  const jira = client(t, "cloud", [{}]);
+  const jira = client(t, "cloud", [{}, {}]);
   await jira.call("add_comment", { issue_key: "OPS-2", body: "internal", public: false });
   assert.equal(jira.requests[0].url.pathname, "/context/rest/servicedeskapi/request/OPS-2/comment");
   assert.deepEqual(jira.requests[0].body, { body: "internal", public: false });
-  await assert.rejects(jira.call("add_comment", {
+  await jira.call("add_comment", {
     issue_key: "OPS-2", body: "internal", public: false, visibility: { type: "group", value: "ops" },
-  }), /Use public/);
+  });
+  assert.equal(jira.requests[1].url.pathname, "/context/rest/api/3/issue/OPS-2/comment");
+  assert.deepEqual(jira.requests[1].body.visibility, { type: "group", value: "ops" });
 });
 
 test("DC named transitions resolve before writing and keep plain text comment bodies", async t => {
@@ -156,24 +157,27 @@ test("Cloud comment and description edits preserve embedded file references", as
 test("JSM Data Center pages desks and queues with start and limit", async t => {
   const jira = client(t, "data-center", [
     { body: { isLastPage: false, values: [{ projectKey: "OTHER" }] } },
-    { body: { isLastPage: true, values: [{ projectKey: "OPS", id: "2" }] } }, { body: { values: [] } },
+    { body: { isLastPage: true, values: [{ projectKey: "OPS", id: "2" }] } },
+    { body: { id: 3, name: "Fixture queue" } }, { body: { start: 10, values: [] } },
   ]);
   const result = await jira.call("get_service_desk_for_project", { project_key: "ops" });
   assert.equal(result.service_desk.id, "2");
   assert.equal(jira.requests[1].url.searchParams.get("start"), "1");
-  await jira.call("get_queue_issues", { service_desk_id: "2", queue_id: "3", start_at: 10 });
-  assert.equal(jira.requests[2].url.pathname, "/context/rest/servicedeskapi/servicedesk/2/queue/3/issue");
-  assert.equal(jira.requests[2].url.searchParams.get("start"), "10");
+  const page = await jira.call("get_queue_issues", { service_desk_id: "2", queue_id: "3", start_at: 10 });
+  assert.equal(page.queue.name, "Fixture queue");
+  assert.equal(jira.requests[2].url.searchParams.get("includeCount"), "true");
+  assert.equal(jira.requests[3].url.pathname, "/context/rest/servicedeskapi/servicedesk/2/queue/3/issue");
+  assert.equal(jira.requests[3].url.searchParams.get("start"), "10");
 });
 
 test("JSM creation sends participants and on-behalf identity in a single request", async t => {
-  const jira = client(t, "cloud", [{ body: { issueKey: "HELP-2" } }]);
+  const jira = client(t, "cloud", [{ body: { requestTypeFields: [{ fieldId: "summary", required: true }] } }, { body: { issueKey: "HELP-2" } }]);
   const result = await jira.call("create_customer_request", {
     request_type_id: "2", service_desk_id: "1", request_field_values: '{"summary":"Test"}',
     raise_on_behalf_of: "customer", request_participants: '["first","second"]',
   });
-  assert.equal(result.issueKey, "HELP-2");
-  assert.deepEqual(jira.requests[0].body, {
+  assert.equal(result.request_key, "HELP-2");
+  assert.deepEqual(jira.requests[1].body, {
     serviceDeskId: "1", requestTypeId: "2", requestFieldValues: { summary: "Test" },
     raiseOnBehalfOf: "customer", requestParticipants: ["first", "second"],
   });
@@ -186,7 +190,7 @@ test("Forms sends typed answers only to the published Atlassian API and the conf
     { questionId: "1", type: "SELECT", value: "choice-4" }, { questionId: "2", type: "DATE", value: "2026-12-31" },
   ] });
   assert.equal(jira.requests[0].url.href, 'https://api.atlassian.com/jira/forms/cloud/' + id + '/issue/OPS-1/form/' + id);
-  assert.deepEqual(jira.requests[0].body, { answers: { "1": { choices: ["choice-4"] }, "2": { date: "2026-12-31" } } });
+  assert.deepEqual(jira.requests[0].body, { answers: { "1": { choices: ["choice-4"] }, "2": { date: Date.UTC(2026, 11, 31) } } });
 });
 
 test("Jira project policy resolves moved issue aliases and restricts search results", async t => {
@@ -202,7 +206,22 @@ test("Jira project policy resolves moved issue aliases and restricts search resu
   ], { JIRA_PROJECTS_FILTER: "OPS" });
   await assert.rejects(jira.call("delete_issue", { issue_key: "OPS-1" }), /JIRA_PROJECTS_FILTER/);
   const result = await jira.call("search", { jql: "status = Open OR status = Done ORDER BY created", fields: "summary" });
-  assert.equal(jira.requests[1].body.jql, '(status = Open OR status = Done) AND (project IN ("OPS")) ORDER BY created');
+  assert.equal(jira.requests[1].url.searchParams.get('jql'), '(status = Open OR status = Done) AND (project IN ("OPS")) ORDER BY created');
   assert.deepEqual(result.issues.map(issue => issue.key), ["OPS-2"]);
   assert.ok(jira.requests.every(call => call.method !== "DELETE"));
+});
+
+test("Jira project policy removes restricted attributes from rendered issues and comments", async t => {
+  const safe = '<a class="issue-link" href="/context/browse/OPS-3">related</a>';
+  const external = '<a href="https://tracker.example.test/browse/TEAM-1">reference</a>';
+  const privateLink = '<a title="Fixture summary" href="/context/browse/TEAM-1"><strong>TEAM-1</strong></a>';
+  const issue = { id: '4', key: 'OPS-2', fields: { project: { key: 'OPS' }, comment: { comments: [{ id: '1', body: 'Comment' }] } },
+    renderedFields: { description: `<p>${privateLink} ${safe} ${external}</p>`, comment: {
+      comments: [{ id: '1', body: `<p>${privateLink}</p>` }],
+    } } };
+  const jira = client(t, 'data-center', [{ body: issue }, { body: issue }], { JIRA_PROJECTS_FILTER: 'OPS' });
+  const result = await jira.call('get_issue', { issue_key: 'OPS-2', fields: 'description,comment', expand: 'renderedFields' });
+  assert.deepEqual(JSON.parse(JSON.stringify(result.rendered_fields)), {
+    description: `<p>TEAM-1 ${safe} ${external}</p>`, comment: [{ id: '1', body: '<p>TEAM-1</p>' }],
+  });
 });

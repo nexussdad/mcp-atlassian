@@ -7,6 +7,7 @@ import { truthy } from "./auth.js";
 import { requestConfig } from "./http-auth.js";
 import { allTools } from "./registry.js";
 import { createMcpServer, serverInfo, startHttpServer } from "./server.js";
+import { fileRoot } from "./media.js";
 
 const stringFlags: Record<string, string> = {
   transport: "TRANSPORT", host: "HOST", port: "PORT", path: "STREAMABLE_HTTP_PATH",
@@ -73,6 +74,10 @@ async function main(): Promise<void> {
   }
   const file = typeof values["env-file"] === "string" ? values["env-file"] : existsSync(".env") ? ".env" : undefined;
   const env = { ...process.env, ...(file ? parseEnv(readFileSync(file, "utf8")) : {}) };
+  if (values.verbose?.length) {
+    env.MCP_VERBOSE = "true";
+    if (values.verbose.length > 1) env.MCP_VERY_VERBOSE = "true";
+  }
   for (const token of tokens) {
     if (token.kind !== "option") continue;
     const flag = token.name;
@@ -86,6 +91,7 @@ async function main(): Promise<void> {
     return;
   }
   const mode = (env.TRANSPORT ?? "stdio").toLowerCase();
+  if (truthy(env.MCP_VERBOSE) || truthy(env.MCP_VERY_VERBOSE)) console.error(`Starting mcp-atlassian ${serverInfo.version} via ${mode}.`);
   const stateless = truthy(env.STATELESS);
   if (stateless && mode !== "streamable-http") throw new Error("--stateless requires Streamable HTTP.");
   const wantProxy = truthy(env.ATLASSIAN_OAUTH_PROXY_ENABLE);
@@ -95,10 +101,11 @@ async function main(): Promise<void> {
     return;
   }
   if (mode !== "streamable-http" && mode !== "sse") throw new Error("Expected --transport stdio, sse or streamable-http.");
-  const host = env.HOST || "127.0.0.1";
+  env.MCP_ATLASSIAN_FILES_DIR = await fileRoot(env);
+  const host = env.HOST || "0.0.0.0";
   const value = env.PORT || "8000";
   const port = Number(value);
-  if (!/^\d+$/.test(value) || port < 1 || port > 65535) throw new Error("Expected a port from 1 to 65535.");
+  if (!/^\d+$/.test(value) || port > 65535) throw new Error("Expected a port from 0 to 65535.");
   const cert = env.MCP_SSL_CERTFILE;
   const key = env.MCP_SSL_KEYFILE;
   if (Boolean(cert) !== Boolean(key)) throw new Error("Supply both --ssl-certfile and --ssl-keyfile.");
@@ -108,7 +115,7 @@ async function main(): Promise<void> {
   const allowedOrigins = listSetting(env.FASTMCP_HTTP_ALLOWED_ORIGINS);
   const path = env.STREAMABLE_HTTP_PATH ?? (mode === "sse" ? "/sse" : "/mcp");
   if (wantProxy && env.MCP_HTTP_TOKEN) throw new Error("Configure OAuth proxy or MCP_HTTP_TOKEN for the listener.");
-  const oauth = wantProxy ? (await import("./oauth-proxy.js")).oauthProxy(env, path) : undefined;
+  const oauth = wantProxy ? await (await import("./oauth-proxy.js")).oauthProxy(env, path) : undefined;
   const tools = oauth ? [] : allTools(env);
   async function authenticate(req: IncomingMessage) {
     if (oauth) {
@@ -131,7 +138,8 @@ async function main(): Promise<void> {
   };
   process.once("SIGTERM", terminate);
   process.once("SIGINT", terminate);
-  console.error(`MCP ${mode} listening on ${host}:${port}${env.STREAMABLE_HTTP_PATH ?? (mode === "sse" ? "/sse" : "/mcp")}`);
+  const address = server.address();
+  console.error(`MCP ${mode} listening on ${host}:${address && typeof address === "object" ? address.port : port}${path}`);
 }
 
 main().catch((error: unknown) => {

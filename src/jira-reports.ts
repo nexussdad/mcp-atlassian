@@ -1,6 +1,7 @@
-import { jiraSlaTool } from "./jira-sla.js";
+import { formatMinutes, jiraSlaTool, type IssueDates, type StatusVisit } from "./jira-sla.js";
 import { z } from "zod";
 import { Api, segment, type Tool } from "./core.js";
+import { jiraChangelog, jiraDateTime } from "./jira-models.js";
 import { register } from "./jira-tool.js";
 import { queryLiteral } from "./query-scope.js";
 
@@ -13,11 +14,11 @@ async function cloudHistory(client: Api, ids: string[], fields?: string[], limit
   const byIssue = new Map<string, Row[]>();
   const seen = new Set<string>();
   let nextPageToken: string | undefined;
-  do {
+  for (let i = 0; i < 100; i++) {
     const page = await client.request("rest/api/3/changelog/bulkfetch", {method: "POST", body: {
-      issueIdsOrKeys: ids, fieldIds: fields, maxResults: 100, nextPageToken,
+      issueIdsOrKeys: ids, fieldIds: fields ?? null, nextPageToken,
     }});
-    for (const log of page.issueChangeLogs) {
+    for (const log of page.issueChangeLogs ?? []) {
       const key = String(log.issueId);
       const histories = byIssue.get(key) ?? [];
       const more = limit < 0 ? log.changeHistories : log.changeHistories.slice(0, Math.max(0, limit - histories.length));
@@ -25,33 +26,41 @@ async function cloudHistory(client: Api, ids: string[], fields?: string[], limit
       byIssue.set(key, histories);
     }
     nextPageToken = page.nextPageToken;
-    if (nextPageToken) {
-      if (seen.has(nextPageToken)) throw new Error("Jira returned a repeated changelog page token.");
-      seen.add(nextPageToken);
-    }
-  } while (nextPageToken);
-  return byIssue;
+    if (!nextPageToken) return { byIssue, truncated: false };
+    if (seen.has(nextPageToken)) break;
+    seen.add(nextPageToken);
+  }
+  return { byIssue, truncated: true };
 }
 
-function statusTimeline(histories: Row[], created: string, current?: string, complete = true) {
-  const transitions = histories.flatMap(log => log.items
-    .filter((item: Row) => (item.fieldId ?? item.field)?.toLowerCase() === "status" && typeof item.toString === "string")
-    .map((item: Row) => ({
-      from: item.fromString, status: item.toString, entered_at: log.created, transitioned_by: log.author?.displayName,
-    }))).sort((a, b) => Date.parse(a.entered_at) - Date.parse(b.entered_at));
-  const first = transitions[0]?.from ?? current;
-  // A truncated DC changelog cannot establish the status at creation.
-  if (first && complete && created) transitions.unshift({status: first, entered_at: created});
-  const changes: Row[] = [];
-  const summary = new Map<string, {status: string; total_duration_minutes: number; visit_count: number}>();
+function iso(value: unknown) {
+  const date = jiraDateTime(value);
+  return date === "None" ? undefined : date.replace(" ", "T");
+}
+
+function statusTimeline(histories: Row[], created?: string) {
+  const transitions = histories.flatMap(log => {
+    const entered_at = iso(log.created);
+    if (!entered_at || !Array.isArray(log.items)) return [];
+    return log.items.filter((item: Row) => item.field?.toLowerCase() === "status").map(item => ({
+      from: item.fromString, status: item.toString, entered_at, transitioned_by: log.author?.displayName || log.author?.name,
+    }));
+  }).sort((a, b) => Date.parse(a.entered_at) - Date.parse(b.entered_at));
+  const first = transitions[0]?.from;
+  if (first && created) transitions.unshift({status: first, entered_at: created, from: undefined, transitioned_by: undefined});
+  const changes: StatusVisit[] = [];
+  const summary = new Map<string, NonNullable<IssueDates["status_summary"]>[number]>();
   for (let i = 0; i < transitions.length; i++) {
     const {status, entered_at, transitioned_by} = transitions[i];
+    if (!status) continue;
     const exited_at = transitions[i + 1]?.entered_at;
-    const entry: Row = {status, entered_at, transitioned_by, exited_at};
-    if (exited_at) entry.duration_minutes = Math.max(0, Math.floor((Date.parse(exited_at) - Date.parse(entered_at)) / 60000));
-    const row = summary.get(status) ?? {status, total_duration_minutes: 0, visit_count: 0};
+    const duration_minutes = exited_at ? Math.trunc((Date.parse(exited_at) - Date.parse(entered_at)) / 60_000) : undefined;
+    const entry: StatusVisit = {status, entered_at, transitioned_by, exited_at, duration_minutes,
+      duration_formatted: duration_minutes === undefined ? undefined : formatMinutes(duration_minutes)};
+    const row = summary.get(status) ?? {status, total_duration_minutes: 0, total_duration_formatted: "0m", visit_count: 0};
     row.visit_count++;
     row.total_duration_minutes += entry.duration_minutes ?? 0;
+    row.total_duration_formatted = formatMinutes(row.total_duration_minutes);
     summary.set(status, row);
     changes.push(entry);
   }
@@ -102,31 +111,29 @@ export function jiraReportTools(client: Api, cloud: boolean, env: NodeJS.Process
     return issues.slice(0, limit);
   }
 
-  async function readDates(args: {issue_key: string; include_status_changes: boolean; include_status_summary: boolean}) {
-      const history = args.include_status_changes || args.include_status_summary;
-      const issue = await client.request(`${rest}/issue/${segment(args.issue_key)}`, {query: {
-        fields: "created,updated,duedate,resolutiondate,status", expand: history && !cloud ? "changelog" : undefined,
-      }});
-      const {created, updated, duedate, resolutiondate, status} = issue.fields;
-      const data: Row = {issue_key: issue.key, created, updated, due_date: duedate, resolution_date: resolutiondate, current_status: status?.name};
-      if (history) {
-        const logs = cloud ? (await cloudHistory(client, [args.issue_key], ["status"])).get(String(issue.id)) ?? []
-          : issue.changelog?.histories ?? [];
-        const complete = cloud || (issue.changelog !== undefined && logs.length >= (issue.changelog.total ?? logs.length));
-        const timeline = statusTimeline(logs, created, status?.name, complete);
-        if (args.include_status_changes) data.status_changes = timeline.changes;
-        if (args.include_status_summary) data.status_summary = timeline.summary;
-        if (!complete) data.status_history_truncated = true;
-      }
-      return data;
+  async function readDates(args: {issue_key: string; include_status_changes: boolean; include_status_summary: boolean}): Promise<IssueDates> {
+    const history = args.include_status_changes || args.include_status_summary;
+    const issue = await client.request(`${rest}/issue/${segment(args.issue_key)}`, {query: {
+      fields: "status,created,updated,duedate,resolutiondate", expand: history ? "changelog" : undefined, updateHistory: true,
+    }});
+    if (!issue) throw new Error(`Issue ${args.issue_key} not found`);
+    const {created, updated, duedate, resolutiondate, status} = issue.fields ?? {};
+    const data: IssueDates = {issue_key: args.issue_key, created: iso(created), updated: iso(updated),
+      due_date: iso(duedate), resolution_date: iso(resolutiondate), current_status: status?.name || undefined};
+    if (args.include_status_changes && Array.isArray(issue.changelog?.histories)) {
+      const timeline = statusTimeline(issue.changelog.histories, data.created);
+      if (timeline.changes.length) data.status_changes = timeline.changes;
+      if (args.include_status_summary && timeline.summary.length) data.status_summary = timeline.summary;
+    }
+    return data;
   }
 
   const result = [
     register("get_issue_dates", "Get issue dates, time spent in each status and status transitions.", {
       issue_key: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*-\d+$/),
       include_status_changes: z.boolean().default(true), include_status_summary: z.boolean().default(true),
-    }, readDates),
-    jiraSlaTool(client, rest, env, issue_key => readDates({issue_key, include_status_changes: true, include_status_summary: false})),
+    }, args => readDates(args).catch((error: unknown) => ({success: false, error: error instanceof Error ? error.message : String(error), issue_key: args.issue_key}))),
+    jiraSlaTool(client, rest, env, issue_key => readDates({issue_key, include_status_changes: true, include_status_summary: true})),
     register("get_project_epic_hierarchy", "Group project epics by cross-project parent issue.", {
       project_key: projectKey, max_epics: cap,
     }, async args => {
@@ -173,8 +180,11 @@ export function jiraReportTools(client: Api, cloud: boolean, env: NodeJS.Process
     }, async args => {
       const issues = z.array(z.string()).min(1).max(1000).parse(csv(args.issue_ids_or_keys));
       const fields = args.fields ? z.array(z.string()).max(10).parse(csv(args.fields)) : undefined;
-      const byIssue = await cloudHistory(client, issues, fields, args.limit);
-      return [...byIssue].map(([issue_id, changelogs]) => ({issue_id, changelogs}));
+      const { byIssue, truncated } = await cloudHistory(client, issues, fields, args.limit);
+      const results: Row[] = [...byIssue].map(([issue_id, changelogs]) => ({issue_id, changelogs: changelogs.map(jiraChangelog)}));
+      if (truncated) results.push({ truncated: true,
+        message: "Stopped at the changelog read limit; some changelogs may be missing. Request fewer issues per call to see them all." });
+      return results;
     }));
   }
   return result;

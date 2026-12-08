@@ -1,0 +1,245 @@
+{
+  "jira_get_issue": {
+    "error": false,
+    "data": {
+      "id": "9",
+      "key": "OPS-2",
+      "summary": "Fixture issue",
+      "browse_url": "http://compat-fixture.atlassian.net/jira/browse/OPS-2",
+      "description": "Hello **friend**",
+      "status": {
+        "name": "Open"
+      }
+    }
+  },
+  "jira_search": {
+    "error": false,
+    "data": {
+      "total": -1,
+      "start_at": 0,
+      "max_results": 10,
+      "issues": [
+        {
+          "id": "9",
+          "key": "OPS-2",
+          "summary": "Fixture issue",
+          "browse_url": "http://compat-fixture.atlassian.net/jira/browse/OPS-2",
+          "status": {
+            "name": "Open"
+          }
+        },
+        {
+          "id": "10",
+          "key": "OPS-3",
+          "summary": "Fixture issue",
+          "browse_url": "http://compat-fixture.atlassian.net/jira/browse/OPS-3",
+          "status": {
+            "name": "Open"
+          }
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/3/search/jql",
+        "body": {
+          "jql": "project = OPS",
+          "fields": [
+            "summary",
+            "status"
+          ],
+          "maxResults": 10
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/jira/rest/api/3/search/jql",
+        "body": {
+          "jql": "project = OPS",
+          "fields": [
+            "summary",
+            "status"
+          ],
+          "maxResults": 9,
+          "nextPageToken": "second"
+        }
+      }
+    ]
+  },
+  "jira_batch_get_changelogs": {
+    "error": false,
+    "data": [
+      {
+        "issue_id": "9",
+        "changelogs": [
+          {
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "from_string": "Open",
+                "to_string": "Done"
+              }
+            ],
+            "author": {
+              "account_id": null,
+              "display_name": "Fixture User",
+              "name": "fixture",
+              "email": "fixture@example.test",
+              "avatar_url": null,
+              "key": "fixture-key"
+            },
+            "created": "2026-11-23T10:30:00+00:00"
+          }
+        ]
+      }
+    ]
+  },
+  "jira_move_issue": {
+    "error": false,
+    "data": {
+      "message": "Issue moved successfully from OPS-2 to project DEST",
+      "issue": {
+        "id": "9",
+        "key": "DEST-1",
+        "summary": "Fixture issue",
+        "description": "Hello *friend*",
+        "status": {
+          "name": "Open"
+        },
+        "issue_type": {
+          "name": "Task"
+        },
+        "priority": {
+          "name": "High"
+        },
+        "project": {
+          "key": "DEST",
+          "name": "Destination"
+        },
+        "assignee": {
+          "display_name": "Unassigned"
+        },
+        "labels": [
+          "fixture"
+        ]
+      }
+    }
+  },
+  "confluence_get_page": {
+    "error": false,
+    "data": {
+      "metadata": {
+        "id": "42",
+        "title": "Fixture page",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "http://compat-fixture.atlassian.net/wiki/spaces/OPS/pages/42",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 3,
+        "attachments": [],
+        "content": {
+          "value": "Hello viewer",
+          "format": "markdown"
+        }
+      }
+    }
+  },
+  "confluence_list_page_templates": {
+    "error": false,
+    "data": {
+      "templates": [
+        {
+          "templateId": "7",
+          "name": "Fixture template",
+          "templateType": "page",
+          "description": "Fixture description"
+        }
+      ],
+      "total": 1
+    }
+  },
+  "confluence_get_page_template": {
+    "error": false,
+    "data": {
+      "templateId": "7",
+      "name": "Fixture template",
+      "templateType": "page",
+      "description": "Fixture description",
+      "body": "<p>Template content</p>"
+    }
+  },
+  "confluence_create_page_from_template": {
+    "error": false,
+    "data": {
+      "id": "43",
+      "title": "From template",
+      "url": "http://compat-fixture.atlassian.net/wiki/spaces/OPS/pages/43",
+      "space_key": "OPS"
+    }
+  },
+  "confluence_get_page_views": {
+    "error": false,
+    "data": {
+      "page_id": "42",
+      "total_views": 7,
+      "last_viewed": "2026-11-23T16:00:00+00:00"
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/rest/api/analytics/content/42/views",
+        "body": null
+      }
+    ]
+  },
+  "confluence_check_content_permissions": {
+    "error": false,
+    "data": {
+      "hasPermission": true
+    },
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/wiki/rest/api/content/42/permission/check",
+        "body": {
+          "operation": "read",
+          "subject": {
+            "type": "user",
+            "identifier": "fixture"
+          }
+        }
+      }
+    ]
+  },
+  "confluence_get_space_permissions": {
+    "error": false,
+    "data": {
+      "results": [
+        {
+          "id": "1",
+          "principal": {
+            "type": "group",
+            "id": "team"
+          },
+          "operation": {
+            "key": "read",
+            "targetType": "space"
+          }
+        }
+      ]
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/wiki/api/v2/spaces/123/permissions?limit=25",
+        "body": null
+      }
+    ]
+  }
+}

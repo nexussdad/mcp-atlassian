@@ -108,5 +108,5 @@ export function pageDiff(before: string, after: string, fromVersion: number, toV
     context: 3, maxEditLength: 10000, timeout: 1000, headerOptions: FILE_HEADERS_ONLY,
   });
   if (patch === undefined) throw new Error('Versions differ too extensively to produce a unified diff');
-  return patch.replace(/\n$/, '');
+  return patch.replace(/^@@ -(\d+)(?:,1)? \+(\d+)(?:,1)? @@$/gm, '@@ -$1 +$2 @@').replace(/\n$/, '');
 }

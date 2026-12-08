@@ -12,9 +12,11 @@ The CLI reads a dotenv file from the working directory or from `--env-file`. Val
 | `ENABLED_TOOLS`, `TOOLSETS` | Comma-separated names or upstream groups. Both restrictions apply. |
 | `JIRA_PROJECTS_FILTER`, `CONFLUENCE_SPACES_FILTER` | Restrict which projects or spaces tools may access. |
 | `JIRA_INTERNAL_ONLY_PROJECTS` | Require explicitly private JSM notes on configured projects. |
-| `MCP_ATLASSIAN_FILES_DIR` | Existing directory for server-side attachment paths and Confluence `content_file`. |
+| `MCP_ATLASSIAN_FILES_DIR` | Root for server-side attachment paths and Confluence `content_file`. Defaults to the working directory for stdio and `~/.mcp-atlassian/files` for HTTP. |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | Outbound proxy settings, with service-specific overrides such as `JIRA_HTTPS_PROXY`. |
 | `SOCKS_PROXY`, `JIRA_SOCKS_PROXY`, `CONFLUENCE_SOCKS_PROXY` | Explicit SOCKS proxies. |
+| `ATLASSIAN_PROXY_WPAD_ENABLE`, `ATLASSIAN_PROXY_WPAD_URL` | Enable PAC routing and select its configuration URL. Defaults to `http://wpad/wpad.dat` when enabled. `JIRA_PROXY_WPAD_*` and `CONFLUENCE_PROXY_WPAD_*` override the shared settings. Explicit proxies take precedence, and `NO_PROXY` applies. |
+| `MCP_ALLOWED_URL_DOMAINS` | Comma-separated hostname suffixes for destinations selected by HTTP clients or trusted proxy headers. |
 | `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE` | Additional CA bundle for self-hosted Jira and Confluence. |
 | `JIRA_CLIENT_CERT`, `JIRA_CLIENT_KEY` | Jira client certificate and key. The matching Confluence variables use `CONFLUENCE_`. |
 

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { build } from 'esbuild';
 import postject from 'postject';
@@ -14,6 +15,7 @@ const config = path.join(staging, 'sea.json');
 const licenses = path.join(staging, 'LICENSES.txt');
 const filename = `mcp-atlassian-${process.platform}-${process.arch}${process.platform === 'win32' ? '.exe' : ''}`;
 const executable = path.join(staging, filename);
+const resolve = createRequire(import.meta.url).resolve;
 
 try {
   const bundle = await build({
@@ -23,6 +25,8 @@ try {
     platform: 'node',
     target: 'node22',
     format: 'cjs',
+    define: { 'import.meta.resolve': 'require.resolve' },
+    external: ['quickjs-wasi/quickjs.wasm'],
     legalComments: 'inline',
     metafile: true,
     banner: { js: `if (process.argv.length === 3 && process.argv[2] === '--licenses') {
@@ -35,7 +39,7 @@ try {
     main: application,
     output: blob,
     disableExperimentalSEAWarning: true,
-    assets: { 'LICENSES.txt': licenses },
+    assets: { 'LICENSES.txt': licenses, 'quickjs.wasm': resolve('quickjs-wasi/quickjs.wasm') },
   }));
   execFileSync(process.execPath, ['--experimental-sea-config', config], { stdio: 'inherit' });
   await copyFile(process.execPath, executable);

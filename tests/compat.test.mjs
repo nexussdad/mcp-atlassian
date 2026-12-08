@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { allTools } from '../dist/registry.js';
-import { startHttpServer } from '../dist/server.js';
 import responses from './fixtures/upstream-dc-calls.json' with { type: 'json' };
-import { localDataCenter, probes } from './fixtures/data-center.mjs';
+import cloudResponses from './fixtures/upstream-cloud-calls.json' with { type: 'json' };
+import { cloudProbes, localDataCenter, probeKey, probes, resultBlocks } from './fixtures/data-center.mjs';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 // Captured using tools/list from the pinned upstream v0.24.8 service.
@@ -33,19 +34,55 @@ async function manifest(client, kind) {
   assert.equal(actual, hash);
 }
 
-async function calls(client, fixture) {
-  for (const [name, args] of probes) {
-    const key = name + (args.project_key === '!' ? ' invalid' : args.page_id === '404' ? ' 404' : '');
-    const wanted = responses[key];
+async function calls(client, fixture, scenarios = probes, expected = responses) {
+  for (const [name, args] of scenarios) {
+    const key = probeKey(name, args);
+    const wanted = expected[key];
+    const start = fixture.requests.length;
     const out = await client.callTool({ name, arguments: args });
     assert.equal(Boolean(out.isError), wanted.error, name + ': ' + out.content[0]?.text);
-    if (!wanted.error) {
+    if (wanted.blocks) {
+      assert.deepEqual(resultBlocks(out), JSON.parse(JSON.stringify(wanted.blocks)
+        .replaceAll('{fixture_origin}', fixture.origin).replaceAll('{fixture_files}', fixture.files)), key);
+    } else if (!wanted.error) {
       assert.deepEqual(JSON.parse(out.content[0].text), JSON.parse(JSON.stringify(wanted.data)
-        .replaceAll('{fixture_origin}', fixture.origin)), name);
+        .replaceAll('{fixture_origin}', fixture.origin).replaceAll('{fixture_files}', fixture.files)), name);
       assert.deepEqual(out.structuredContent, { result: out.content[0].text });
     }
+    if (wanted.requests) {
+      const normalize = ({ method, path, body }) => {
+        const url = new URL(path, fixture.origin);
+        url.searchParams.sort();
+        return { method, path: url.pathname + url.search, body };
+      };
+      assert.deepEqual(fixture.requests.slice(start).filter(request => request.path !== '/wpad.dat').map(normalize), wanted.requests.map(normalize), key);
+    }
   }
-  assert.ok(fixture.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/backlog/issue')));
+  if (scenarios === probes) assert.ok(fixture.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/backlog/issue')));
+}
+
+const command = process.env.MCP_TEST_EXECUTABLE || process.execPath;
+const commandArgs = process.env.MCP_TEST_EXECUTABLE ? [] : [cli];
+const connectStdio = (client, env) => client.connect(new StdioClientTransport({ command, args: commandArgs, env }));
+
+async function httpEndpoint(t, env, mode) {
+  const child = spawn(command, [...commandArgs, '--transport', mode === 'sse' ? 'sse' : 'streamable-http',
+    '--host', '127.0.0.1', '--port', '0', '--path', '/atlassian', ...(mode === 'stateless' ? ['--stateless'] : [])], {
+    env: { ...getDefaultEnvironment(), ...env, MCP_HTTP_TOKEN: 'mcp-fixture' }, stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const closed = once(child, 'close').catch(() => {});
+  t.after(async () => { child.kill(); await closed; });
+  let diagnostic = '';
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('HTTP CLI did not start: ' + diagnostic)), 15_000);
+    child.stderr.on('data', data => {
+      diagnostic = (diagnostic + data).slice(-4096);
+      const port = diagnostic.match(/listening on 127\.0\.0\.1:(\d+)\/atlassian/)?.[1];
+      if (port) { clearTimeout(timer); resolve(new URL(`http://127.0.0.1:${port}/atlassian`)); }
+    });
+    child.once('error', error => { clearTimeout(timer); reject(error); });
+    child.once('close', code => { clearTimeout(timer); reject(new Error(`HTTP CLI exited (${code}): ${diagnostic}`)); });
+  });
 }
 
 test('stdio matches the upstream Cloud/DC/read-only contracts and Data Center tool replies', async t => {
@@ -63,24 +100,34 @@ test('stdio matches the upstream Cloud/DC/read-only contracts and Data Center to
     }
     const client = new Client({ name: 'compat', version: '1' });
     try {
-      await client.connect(new StdioClientTransport({
-        command: process.env.MCP_TEST_EXECUTABLE || process.execPath,
-        args: process.env.MCP_TEST_EXECUTABLE ? [] : [cli], env,
-      }));
+      await connectStdio(client, env);
       await manifest(client, profile);
       if (profile === 'dc') await calls(client, fixture);
     } finally { await client.close(); }
   }
 });
 
+test('stdio routes Cloud calls through a PAC file and preserves the upstream results', async t => {
+  const fixture = await localDataCenter(t, true);
+  const env = { ...fixture.env, ATLASSIAN_PROXY_WPAD_ENABLE: 'true', ATLASSIAN_PROXY_WPAD_URL: fixture.origin + '/wpad.dat' };
+  for (const service of ['JIRA', 'CONFLUENCE']) {
+    env[service + '_HTTP_PROXY'] = '';
+    env[service + '_HTTPS_PROXY'] = '';
+    env[service + '_SOCKS_PROXY'] = '';
+  }
+  const client = new Client({ name: 'compat', version: '1' });
+  try {
+    await connectStdio(client, env);
+    await manifest(client, 'cloud');
+    await calls(client, fixture, cloudProbes, cloudResponses);
+    assert.ok(fixture.requests.some(({ path }) => path === '/wpad.dat'));
+  } finally { await client.close(); }
+});
+
 for (const mode of ['stateful', 'stateless', 'sse']) {
-  test(mode + ' HTTP preserves tool schemas and representative DC results', async t => {
+  test(mode + ' HTTP CLI preserves tool schemas and Data Center results', async t => {
     const fixture = await localDataCenter(t);
-    const server = await startHttpServer(allTools(fixture.env), {
-      host: '127.0.0.1', port: 0, token: 'mcp-fixture', transport: mode === 'sse' ? 'sse' : 'streamable-http',
-      stateless: mode === 'stateless', path: '/atlassian',
-    });
-    const endpoint = new URL('http://127.0.0.1:' + server.address().port + '/atlassian');
+    const endpoint = await httpEndpoint(t, fixture.env, mode);
     const credentials = { Authorization: 'Bearer mcp-fixture' };
     const transport = mode === 'sse' ? new SSEClientTransport(endpoint, {
       requestInit: { headers: credentials },
@@ -92,10 +139,6 @@ for (const mode of ['stateful', 'stateless', 'sse']) {
       await manifest(client, 'dc');
       if (mode !== 'sse') assert.equal(Boolean(transport.sessionId), mode === 'stateful');
       await calls(client, fixture);
-    } finally {
-      await client.close();
-      server.close();
-      server.closeAllConnections();
-    }
+    } finally { await client.close(); }
   });
 }
