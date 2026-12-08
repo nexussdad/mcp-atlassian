@@ -16,28 +16,19 @@
   },
   "topbarCtaButton": {
     "name": "GitHub",
-    "url": "https://github.com/sooperset/mcp-atlassian"
+    "url": "https://github.com/nexussdad/mcp-atlassian"
   },
   "topbarLinks": [
     {
-      "name": "PyPI",
-      "url": "https://pypi.org/project/mcp-atlassian/"
-    },
-    {
       "name": "Releases",
-      "url": "https://github.com/sooperset/mcp-atlassian/releases"
+      "url": "https://github.com/nexussdad/mcp-atlassian/releases"
     }
   ],
   "anchors": [
     {
       "name": "GitHub",
       "icon": "github",
-      "url": "https://github.com/sooperset/mcp-atlassian"
-    },
-    {
-      "name": "PyPI",
-      "icon": "python",
-      "url": "https://pypi.org/project/mcp-atlassian/"
+      "url": "https://github.com/nexussdad/mcp-atlassian"
     }
   ],
   "navigation": {
@@ -112,6 +103,6 @@
     ]
   },
   "footerSocials": {
-    "github": "https://github.com/sooperset/mcp-atlassian"
+    "github": "https://github.com/nexussdad/mcp-atlassian"
   }
 }

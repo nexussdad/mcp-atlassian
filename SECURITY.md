@@ -6,15 +6,15 @@ Security fixes are released for the latest minor line only. Upgrade to the newes
 
 | Version | Supported |
 |---------|-----------|
-| 0.24.x  | ✅ |
-| < 0.24  | ❌ |
+| 0.25.x  | ✅ |
+| < 0.25  | ❌ |
 
 ## Reporting a Vulnerability
 
 Please **do not** open a public GitHub issue for security vulnerabilities.
 
 Instead, use GitHub's private vulnerability reporting:
-**[Report a vulnerability](https://github.com/sooperset/mcp-atlassian/security/advisories/new)**
+**[Report a vulnerability](https://github.com/nexussdad/mcp-atlassian/security/advisories/new)**
 
 We will acknowledge your report within **72 hours** and work with you on a coordinated disclosure.
 

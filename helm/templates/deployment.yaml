@@ -48,6 +48,8 @@ spec:
         {{- if ne .Values.transport "stdio" }}
         - --transport
         - {{ .Values.transport }}
+        - --host
+        - "0.0.0.0"
         - --port
         - "{{ .Values.port }}"
         {{- end }}
@@ -337,7 +339,7 @@ spec:
         volumeMounts:
         {{- if and (eq .Values.authMode "oauth") .Values.persistence.enabled }}
         - name: oauth-tokens
-          mountPath: /home/app/.mcp-atlassian
+          mountPath: /home/node/.mcp-atlassian
         {{- end }}
         {{- with .Values.volumeMounts }}
         {{- toYaml . | nindent 8 }}

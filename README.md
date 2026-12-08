@@ -1,131 +1,57 @@
-# MCP Atlassian
+# MCP Atlassian for Node.js
 
-自部署用户可从[本分支的安装与兼容性说明](docs/portable.zh-CN.md)选择单文件、Node.js MCP 客户端、源码或 Docker 部署方式。
+Jira and Confluence MCP server for Server/Data Center and Atlassian Cloud. Runs on Node.js 22+ with stdio, Streamable HTTP, and SSE transports. [中文安装说明](docs/installation.mdx)
 
-![PyPI Version](https://img.shields.io/pypi/v/mcp-atlassian)
-![PyPI - Downloads](https://img.shields.io/pypi/dm/mcp-atlassian)
-![PePy - Total Downloads](https://static.pepy.tech/personalized-badge/mcp-atlassian?period=total&units=international_system&left_color=grey&right_color=blue&left_text=Total%20Downloads)
-[![Run Tests](https://github.com/sooperset/mcp-atlassian/actions/workflows/tests.yml/badge.svg)](https://github.com/sooperset/mcp-atlassian/actions/workflows/tests.yml)
-![License](https://img.shields.io/github/license/sooperset/mcp-atlassian)
-[![Docs](https://img.shields.io/badge/docs-mintlify-blue)](https://mcp-atlassian.soomiles.com)
+## Quick start
 
-Model Context Protocol (MCP) server for Atlassian products (Confluence and Jira). Supports both Cloud and Server/Data Center deployments.
+For Jira and Confluence Data Center, put your instance URLs and personal access tokens in a file that only your account can read. Keep the installation path in each URL.
 
-https://github.com/user-attachments/assets/35303504-14c6-4ae4-913b-7c25ea511c3e
-
-<details>
-<summary>Confluence Demo</summary>
-
-https://github.com/user-attachments/assets/7fe9c488-ad0c-4876-9b54-120b666bb785
-
-</details>
-
-## Quick Start
-
-### 1. Get Your API Token
-
-Go to https://id.atlassian.com/manage-profile/security/api-tokens and create a token.
-
-> For Server/Data Center, use a Personal Access Token instead. See [Authentication](https://mcp-atlassian.soomiles.com/docs/authentication).
-
-### 2. Configure Your IDE
-
-Add to your Claude Desktop, Cursor, or GitHub Copilot MCP configuration:
-
-```json
-{
-  "mcpServers": {
-    "mcp-atlassian": {
-      "command": "uvx",
-      "args": ["mcp-atlassian"],
-      "env": {
-        "JIRA_URL": "https://your-company.atlassian.net",
-        "JIRA_USERNAME": "your.email@company.com",
-        "JIRA_API_TOKEN": "your_api_token",
-        "CONFLUENCE_URL": "https://your-company.atlassian.net/wiki",
-        "CONFLUENCE_USERNAME": "your.email@company.com",
-        "CONFLUENCE_API_TOKEN": "your_api_token"
-      }
-    }
-  }
-}
+```dotenv
+JIRA_URL=https://jira.example.com/jira
+JIRA_PERSONAL_TOKEN=your-jira-pat
+CONFLUENCE_URL=https://wiki.example.com/confluence
+CONFLUENCE_PERSONAL_TOKEN=your-confluence-pat
+READ_ONLY_MODE=true
 ```
 
-> **Server/Data Center users**: Use `JIRA_PERSONAL_TOKEN` instead of `JIRA_USERNAME` + `JIRA_API_TOKEN`. See [Authentication](https://mcp-atlassian.soomiles.com/docs/authentication) for details.
+From source:
 
-#### Autohand Code
-
-Use the same `uvx` server with your Atlassian credentials:
-
-```bash
-autohand mcp add mcp-atlassian env \
-  JIRA_URL=https://your-company.atlassian.net \
-  JIRA_USERNAME=your.email@company.com \
-  JIRA_API_TOKEN=your_api_token \
-  CONFLUENCE_URL=https://your-company.atlassian.net/wiki \
-  CONFLUENCE_USERNAME=your.email@company.com \
-  CONFLUENCE_API_TOKEN=your_api_token \
-  uvx mcp-atlassian
+```sh
+git clone -b refactor/typescript https://github.com/nexussdad/mcp-atlassian.git
+cd mcp-atlassian
+npm ci
+codex mcp add atlassian -- node "$PWD/dist/cli.js" --env-file /absolute/path/atlassian.env
 ```
 
-Add `--scope project` after `add` to keep the configuration in the current
-project. See [Autohand Code](https://github.com/autohandai/code-cli/) for current
-installation and CLI details.
+With a release package, pass its path or GitHub Release URL to npx:
 
-### 3. Start Using
+```sh
+codex mcp add atlassian -- npx -y --package=/absolute/path/mcp-atlassian.tgz mcp-atlassian --env-file /absolute/path/atlassian.env
+```
 
-Ask your AI assistant to:
-- **"Find issues assigned to me in PROJ project"**
-- **"Search Confluence for onboarding docs"**
-- **"Create a bug ticket for the login issue"**
-- **"Update the status of PROJ-123 to Done"**
+An OS-specific single executable bundles Node.js and can be registered directly. [Installation](docs/installation.mdx)
 
-## Documentation
+## HTTP and Docker
 
-Full documentation is available at **[mcp-atlassian.soomiles.com](https://mcp-atlassian.soomiles.com)**.
+Set a shared access token with `MCP_HTTP_TOKEN` in the server's environment or configuration file. Keep it separate from Jira and Confluence credentials.
 
-Documentation is also available in [llms.txt format](https://llmstxt.org/), which LLMs can consume easily:
-- [`llms.txt`](https://mcp-atlassian.soomiles.com/llms.txt) — documentation sitemap
-- [`llms-full.txt`](https://mcp-atlassian.soomiles.com/llms-full.txt) — complete documentation
+```sh
+docker build -t mcp-atlassian:local .
+docker run --rm --env-file /absolute/path/atlassian.env \
+  -p 127.0.0.1:8000:8000 mcp-atlassian:local \
+  --transport streamable-http --host 0.0.0.0
+codex mcp add atlassian --url http://127.0.0.1:8000/mcp --bearer-token-env-var MCP_HTTP_TOKEN
+```
 
-| Topic | Description |
-|-------|-------------|
-| [Installation](https://mcp-atlassian.soomiles.com/docs/installation) | uvx, Docker, pip, from source |
-| [Authentication](https://mcp-atlassian.soomiles.com/docs/authentication) | API tokens, PAT, OAuth 2.0 |
-| [Configuration](https://mcp-atlassian.soomiles.com/docs/configuration) | IDE setup, environment variables |
-| [HTTP Transport](https://mcp-atlassian.soomiles.com/docs/http-transport) | SSE, streamable-http, multi-user |
-| [Tools Reference](https://mcp-atlassian.soomiles.com/docs/tools-reference) | All Jira & Confluence tools |
-| [Troubleshooting](https://mcp-atlassian.soomiles.com/docs/troubleshooting) | Common issues & debugging |
+The client reads its own copy of `MCP_HTTP_TOKEN` from its environment. See [HTTP transport](docs/http-transport.mdx) for client PAT headers, OAuth, TLS, and the legacy SSE endpoint.
 
-## Compatibility
+## Development and compatibility
 
-| Product | Deployment | Support |
-|---------|------------|---------|
-| Confluence | Cloud | Fully supported |
-| Confluence | Server/Data Center | Supported (v6.0+) |
-| Jira | Cloud | Fully supported |
-| Jira | Server/Data Center | Supported (v8.14+) |
+```sh
+npm ci
+npm test
+npm run docs:tools -- --check
+npm run build:binary
+```
 
-## Key Tools
-
-| Jira | Confluence |
-|------|------------|
-| `jira_search` - Search with JQL | `confluence_search` - Search with CQL |
-| `jira_get_issue` - Get issue details | `confluence_get_page` - Get page content |
-| `jira_create_issue` - Create issues | `confluence_create_page` - Create pages |
-| `jira_update_issue` - Update issues | `confluence_update_page` - Update pages |
-| `jira_transition_issue` - Change status | `confluence_add_comment` - Add comments |
-
-**98 tools total** — See [Tools Reference](https://mcp-atlassian.soomiles.com/docs/tools-reference) for the complete list.
-
-## Security
-
-Never share API tokens. Keep `.env` files secure. See [SECURITY.md](SECURITY.md).
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup.
-
-## License
-
-MIT - See [LICENSE](LICENSE). Not an official Atlassian product.
+The MCP discovery contract is pinned to upstream v0.24.8. Tests compare all 98 Cloud tool definitions, 96 Data Center definitions, and 57 Data Center read-only definitions. The test suite uses local REST fixtures. [Compatibility](docs/compatibility.mdx) · [Tool reference](docs/tools-reference.mdx)

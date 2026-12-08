@@ -3,7 +3,7 @@ name: mcp-atlassian
 description: A Helm chart for deploying MCP Atlassian server - Model Context Protocol server for Jira and Confluence
 type: application
 version: 1.0.0
-appVersion: "0.20.0"
+appVersion: "0.25.0"
 keywords:
   - mcp
   - atlassian
@@ -11,9 +11,9 @@ keywords:
   - confluence
   - ai
   - llm
-home: https://github.com/sooperset/mcp-atlassian
+home: https://github.com/nexussdad/mcp-atlassian
 sources:
-  - https://github.com/sooperset/mcp-atlassian
+  - https://github.com/nexussdad/mcp-atlassian
 maintainers:
   - name: sooperset
     url: https://github.com/sooperset

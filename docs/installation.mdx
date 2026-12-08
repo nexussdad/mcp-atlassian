@@ -1,178 +1,40 @@
 ---
-title: "Installation"
-description: "Install and configure MCP Atlassian using uvx, Docker, pip, or from source"
+title: 安装与部署
 ---
 
-MCP Atlassian can be installed using several methods. Choose the one that best fits your workflow.
+## Node 22 和 MCP 客户端
 
-## uvx (Recommended)
+从源码下载，或者使用 GitHub Release 上的 `mcp-atlassian.tgz`。Release 压缩包包含已编译的 JavaScript 和锁定的运行依赖。已有本地压缩包时可离线安装。
 
-The simplest way to run MCP Atlassian without permanent installation using [uvx](https://docs.astral.sh/uv/guides/tools/):
-
-```bash
-# Run directly (downloads on first use, cached for subsequent runs)
-uvx mcp-atlassian --help
-
-# Run with a specific Python version if needed
-uvx --python=3.12 mcp-atlassian --help
+```sh
+npm ci
+npm run build
+codex mcp add atlassian -- node "$PWD/dist/cli.js" --env-file /absolute/path/atlassian.env
+claude mcp add --transport stdio atlassian -- node "$PWD/dist/cli.js" --env-file /absolute/path/atlassian.env
 ```
 
-### IDE Configuration with uvx
+已有 Release asset 时，`--package` 也接受下载的文件或 asset URL。
 
-<Tabs>
-  <Tab title="Claude Desktop">
-    Edit your config file:
-    - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-    - **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
-    - **Linux**: `~/.config/Claude/claude_desktop_config.json`
+```sh
+codex mcp add atlassian -- npx -y --package=/absolute/path/mcp-atlassian.tgz mcp-atlassian --env-file /absolute/path/atlassian.env
+```
 
-    ```json
-    {
-      "mcpServers": {
-        "mcp-atlassian": {
-          "command": "uvx",
-          "args": ["mcp-atlassian"],
-          "env": {
-            "CONFLUENCE_URL": "https://your-company.atlassian.net/wiki",
-            "CONFLUENCE_USERNAME": "your.email@company.com",
-            "CONFLUENCE_API_TOKEN": "your_confluence_api_token",
-            "JIRA_URL": "https://your-company.atlassian.net",
-            "JIRA_USERNAME": "your.email@company.com",
-            "JIRA_API_TOKEN": "your_jira_api_token"
-          }
-        }
-      }
-    }
-    ```
-  </Tab>
-  <Tab title="Cursor">
-    Open **Settings** → **MCP** → **+ Add new global MCP server**, then use the same JSON configuration.
-  </Tab>
+## 独立执行文件
 
-  <Tab title="GitHub Copilot (VS Code and CLI)" id="github-copilot">
+选择与系统和 CPU 匹配的 Release asset。macOS 和 Linux 下载后赋予执行权限。程序包含 Node 运行时。
 
-    See also [the GitHub Copilot documentation](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers#editing-the-configuration-file).
+```sh
+chmod +x /absolute/path/mcp-atlassian-linux-x64
+codex mcp add atlassian -- /absolute/path/mcp-atlassian-linux-x64 --env-file /absolute/path/atlassian.env
+```
 
-    MCP server configuration can be stored in either of these files:
-
-    - The global configuration file `~/.copilot/mcp-config.json` (or `$COPILOT_HOME/mcp-config.json`).
-
-    - A Workspace-specific configuration file named `.mcp.json` in the workspace root.
-      > IMPORTANT: Don't include secret tokens to this file if is committed in a repository. To avoid including secrets
-      > in the `mcp-config.json` file (for example, `JIRA_PERSONAL_TOKEN`), you can reference them with the `${NAME}`
-      > syntax. All secrets you wish to reference must be added to the environment variables for your user and will then
-      > require a restart of the IDE to take effect.
-
-    Both configuration files expect a top-level `mcpServers` object.
-
-    ```json
-    {
-      "mcpServers": {
-        "mcp-atlassian": {
-          "type": "stdio",
-          "command": "uvx",
-          "args": ["mcp-atlassian"],
-          "env": {
-            "JIRA_URL": "https://jira.your-company.com",
-            "JIRA_PERSONAL_TOKEN": "${JIRA_PERSONAL_TOKEN}",
-            "CONFLUENCE_URL": "https://confluence.your-company.com",
-            "CONFLUENCE_PERSONAL_TOKEN": "${CONFLUENCE_PERSONAL_TOKEN}"
-          },
-          "tools": ["*"]
-        }
-      }
-    }
-    ```
-
-  </Tab>
-</Tabs>
+开发者在目标平台用 Node 22 执行 `npm ci && npm run build:binary` 可生成 `artifacts/mcp-atlassian-<platform>-<arch>`。查看内嵌许可证可传入 `--licenses`。
 
 ## Docker
 
-Docker provides an isolated environment and is recommended for production deployments or when you need specific version control.
-
-```bash
-# Pull the latest image
-docker pull ghcr.io/sooperset/mcp-atlassian:latest
-
-# Run with environment variables
-docker run --rm -i \
-  -e JIRA_URL=https://your-company.atlassian.net \
-  -e JIRA_USERNAME=your.email@company.com \
-  -e JIRA_API_TOKEN=your_api_token \
-  ghcr.io/sooperset/mcp-atlassian:latest
+```sh
+docker build -t mcp-atlassian:local .
+docker run --rm -i --env-file /absolute/path/atlassian.env mcp-atlassian:local
 ```
 
-### IDE Configuration with Docker
-
-```json
-{
-  "mcpServers": {
-    "mcp-atlassian": {
-      "command": "docker",
-      "args": [
-        "run", "-i", "--rm",
-        "-e", "CONFLUENCE_URL",
-        "-e", "CONFLUENCE_USERNAME",
-        "-e", "CONFLUENCE_API_TOKEN",
-        "-e", "JIRA_URL",
-        "-e", "JIRA_USERNAME",
-        "-e", "JIRA_API_TOKEN",
-        "ghcr.io/sooperset/mcp-atlassian:latest"
-      ],
-      "env": {
-        "CONFLUENCE_URL": "https://your-company.atlassian.net/wiki",
-        "CONFLUENCE_USERNAME": "your.email@company.com",
-        "CONFLUENCE_API_TOKEN": "your_confluence_api_token",
-        "JIRA_URL": "https://your-company.atlassian.net",
-        "JIRA_USERNAME": "your.email@company.com",
-        "JIRA_API_TOKEN": "your_jira_api_token"
-      }
-    }
-  }
-}
-```
-
-See [Configuration](/docs/configuration) for more Docker options including environment files.
-
-## pip
-
-Install directly with pip for development or when you need the package in your Python environment:
-
-```bash
-pip install mcp-atlassian
-
-# Include this extra when PAC/WPAD proxy routing is enabled
-pip install "mcp-atlassian[wpad]"
-
-# Run the server
-mcp-atlassian --help
-```
-
-## uv
-
-If you're using [uv](https://docs.astral.sh/uv/) for package management:
-
-```bash
-# Add to your project
-uv add mcp-atlassian
-
-# Include this extra when PAC/WPAD proxy routing is enabled
-uv add "mcp-atlassian[wpad]"
-
-# Run
-uv run mcp-atlassian --help
-```
-
-## From Source
-
-For development or contributing:
-
-```bash
-git clone https://github.com/sooperset/mcp-atlassian.git
-cd mcp-atlassian
-uv sync --frozen --all-extras --dev
-uv run mcp-atlassian --help
-```
-
-See [CONTRIBUTING.md](https://github.com/sooperset/mcp-atlassian/blob/main/CONTRIBUTING.md) for development setup details.
+要独立运行 HTTP 服务，可参考 [HTTP 配置](http-transport.mdx)。发布工作流通过 `node-v<version>` 标签构建 npm 包、Linux/macOS/Windows 二进制以及 Linux amd64/arm64 镜像。GitHub Release 和容器镜像以 fork 的实际出版记录为准。

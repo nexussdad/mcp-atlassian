@@ -1,0 +1,172 @@
+{
+  "jira_get_project_versions": {
+    "error": false,
+    "data": [
+      {
+        "id": "7",
+        "name": "compat-fixture",
+        "released": false,
+        "archived": false
+      }
+    ]
+  },
+  "jira_get_project_issue_types": {
+    "error": false,
+    "data": [
+      {
+        "id": "7",
+        "name": "Task",
+        "description": null,
+        "subtask": false
+      },
+      {
+        "id": "8",
+        "name": "Fixture bug",
+        "description": null,
+        "subtask": false
+      }
+    ]
+  },
+  "jira_get_create_fields": {
+    "error": false,
+    "data": [
+      {
+        "field_id": "summary",
+        "name": "Fixture title",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "jira_move_issues_to_backlog": {
+    "error": false,
+    "data": {
+      "message": "Successfully moved 2 issue(s) to backlog",
+      "issue_keys": [
+        "OPS-2",
+        "OPS-3"
+      ]
+    }
+  },
+  "confluence_get_labels": {
+    "error": false,
+    "data": [
+      {
+        "id": "0",
+        "name": "existing",
+        "prefix": "global",
+        "label": ""
+      }
+    ]
+  },
+  "confluence_add_label": {
+    "error": false,
+    "data": [
+      {
+        "id": "0",
+        "name": "existing",
+        "prefix": "global",
+        "label": ""
+      },
+      {
+        "id": "1",
+        "name": "reviewed",
+        "prefix": "global",
+        "label": ""
+      }
+    ]
+  },
+  "confluence_get_comments": {
+    "error": false,
+    "data": [
+      {
+        "id": "12",
+        "body": "Fixture footer",
+        "created": "",
+        "updated": ""
+      },
+      {
+        "id": "13",
+        "body": "Fixture inline",
+        "created": "",
+        "updated": "",
+        "location": "inline",
+        "original_selection": "Fixture selection"
+      }
+    ]
+  },
+  "confluence_get_inline_comments": {
+    "error": false,
+    "data": {
+      "success": true,
+      "page_id": "42",
+      "count": 1,
+      "comments": [
+        {
+          "id": "13",
+          "body": "Fixture inline",
+          "created": "",
+          "updated": "",
+          "location": "inline",
+          "original_selection": "Fixture selection"
+        }
+      ]
+    }
+  },
+  "confluence_get_labels 404": {
+    "error": true
+  },
+  "jira_get_project_versions invalid": {
+    "error": true
+  },
+  "jira_get_issue": {
+    "error": false,
+    "data": {
+      "id": "9",
+      "key": "OPS-2",
+      "summary": "Fixture issue",
+      "browse_url": "{fixture_origin}/jira/browse/OPS-2",
+      "description": "Hello **friend**",
+      "status": {
+        "name": "Open"
+      },
+      "issue_type": {
+        "name": "Task"
+      },
+      "priority": {
+        "name": "High"
+      },
+      "assignee": {
+        "display_name": "Unassigned"
+      },
+      "labels": [
+        "fixture"
+      ]
+    }
+  },
+  "confluence_get_page": {
+    "error": false,
+    "data": {
+      "metadata": {
+        "id": "42",
+        "title": "Fixture page",
+        "type": "page",
+        "created": "",
+        "updated": "",
+        "url": "{fixture_origin}/wiki/pages/viewpage.action?pageId=42",
+        "space": {
+          "key": "OPS",
+          "name": "Operations"
+        },
+        "version": 3,
+        "attachments": [],
+        "content": {
+          "value": "Hello viewer",
+          "format": "markdown"
+        }
+      }
+    }
+  }
+}

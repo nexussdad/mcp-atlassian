@@ -1,0 +1,141 @@
+name: MCP Atlassian Node.js
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - 'Dockerfile'
+      - 'docs/**'
+      - '.dockerignore'
+      - '.github/workflows/release.yml'
+    tags: ['node-v*']
+    branches: ['**']
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - 'Dockerfile'
+      - 'docs/**'
+      - '.dockerignore'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run docs:tools -- --check
+      - name: Install the packed npm CLI and connect over stdio
+        run: |
+          mkdir -p artifacts
+          npm pack --pack-destination artifacts
+          mv artifacts/*.tgz artifacts/mcp-atlassian.tgz
+          npm install --global --prefix "$RUNNER_TEMP/npm-cli" ./artifacts/mcp-atlassian.tgz
+          node scripts/smoke-stdio.mjs "$RUNNER_TEMP/npm-cli/bin/mcp-atlassian"
+      - name: Build the container and connect over stdio
+        run: |
+          docker build -t mcp-atlassian:test .
+          node scripts/smoke-stdio.mjs docker run --rm -i -e JIRA_URL -e JIRA_PERSONAL_TOKEN -e CONFLUENCE_URL -e CONFLUENCE_PERSONAL_TOKEN -e READ_ONLY_MODE mcp-atlassian:test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-npm
+          path: artifacts/mcp-atlassian.tgz
+          if-no-files-found: error
+
+  binaries:
+    needs: verify
+    # Regular branches exercise one SEA build. Releases and manual runs exercise every host.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON((github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && '["ubuntu-22.04","ubuntu-24.04-arm","macos-15-intel","macos-15","windows-2022","windows-11-arm"]' || '["ubuntu-22.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build:binary
+      - name: Exercise the standalone MCP executable
+        shell: bash
+        run: |
+          node scripts/smoke-stdio.mjs artifacts/mcp-atlassian-*
+          artifacts/mcp-atlassian-* --licenses > "$RUNNER_TEMP/bundled-notices.txt"
+          grep -q '^Node.js v' "$RUNNER_TEMP/bundled-notices.txt"
+          grep -q '^@modelcontextprotocol/sdk ' "$RUNNER_TEMP/bundled-notices.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-binary-${{ matrix.runner }}
+          path: artifacts/mcp-atlassian-*
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'node-v')
+    needs: [verify, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate the release tag and calculate the image name
+        id: metadata
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF_NAME" = "node-v$version"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: native-*
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA-256 checksums for release downloads
+        working-directory: artifacts
+        run: |
+          test "$(ls mcp-atlassian-* | wc -l)" -eq 6
+          sha256sum mcp-atlassian-* mcp-atlassian.tgz > SHA256SUMS
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.metadata.outputs.image }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - name: Attach binaries and npm package to the tagged release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
