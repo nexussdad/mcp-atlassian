@@ -62,4 +62,6 @@ npm run docs:tools -- --check
 npm run build:binary
 ```
 
+The standalone executable is written to `artifacts/` for the operating system and architecture of the build machine. Push a `v<version>` or `node-v<version>` tag matching `package.json` to publish the six Linux, macOS, and Windows executables, the npm package, and checksums. The same workflow publishes Linux amd64 and arm64 container images to GHCR. [Build and release instructions](docs/installation.mdx)
+
 The Jira and Confluence MCP discovery contract is pinned to upstream v0.24.8. Tests compare all 98 Cloud tool definitions, 96 Data Center definitions, and 57 Data Center read-only definitions. Bitbucket has its own REST and MCP protocol tests. [Compatibility](docs/compatibility.mdx) · [Tool reference](docs/tools-reference.mdx)

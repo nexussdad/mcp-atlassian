@@ -41,7 +41,27 @@ chmod +x /absolute/path/mcp-atlassian-linux-x64
 codex mcp add atlassian -- /absolute/path/mcp-atlassian-linux-x64 --env-file /absolute/path/atlassian.env
 ```
 
-开发者在目标平台用 Node 22 执行 `npm ci && npm run build:binary` 可生成 `artifacts/mcp-atlassian-<platform>-<arch>`。查看内嵌许可证可传入 `--licenses`。
+### 从源码编译二进制
+
+在目标操作系统和 CPU 架构的机器上，使用对应架构的 Node.js 22，在仓库根目录执行：
+
+```sh
+npm ci
+npm run build:binary
+```
+
+产物位于 `artifacts/`。例如 Linux x64 生成 `mcp-atlassian-linux-x64`，Apple Silicon 生成 `mcp-atlassian-darwin-arm64`，Windows ARM64 生成 `mcp-atlassian-win32-arm64.exe`。运行对应文件并传入 `--version` 或 `--licenses` 可以查看版本和内嵌许可证。
+
+### 发布新版本
+
+在包含 Node.js 实现的分支上更新版本并推送版本标签。例如当前版本为 `0.25.0` 时：
+
+```sh
+npm version patch
+git push origin HEAD v0.25.1
+```
+
+发布工作流接受 `v<version>` 和 `node-v<version>` 标签，版本须与 `package.json` 一致。推送标签后，工作流会构建 Linux、macOS 和 Windows 的 x64 与 ARM64 二进制，连同 npm 包和 `SHA256SUMS` 上传到 GitHub Release。Linux amd64 与 arm64 Docker 镜像发布到 GHCR。在 GitHub 发布对应标签的 Release 也会触发构建并补齐附件。
 
 ## Docker
 
@@ -50,4 +70,4 @@ docker build -t mcp-atlassian:local .
 docker run --rm -i --env-file /absolute/path/atlassian.env mcp-atlassian:local
 ```
 
-要独立运行 HTTP 服务，可参考 [HTTP 配置](http-transport.mdx)。发布工作流通过 `node-v<version>` 标签构建 npm 包、Linux/macOS/Windows 二进制以及 Linux amd64/arm64 镜像。GitHub Release 和容器镜像以 fork 的实际出版记录为准。
+要独立运行 HTTP 服务，可参考 [HTTP 配置](http-transport.mdx)。

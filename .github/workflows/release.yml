@@ -12,7 +12,7 @@ on:
       - 'docs/**'
       - '.dockerignore'
       - '.github/workflows/release.yml'
-    tags: ['node-v*']
+    tags: ['v*', 'node-v*']
     branches: ['**']
   pull_request:
     paths:
@@ -25,6 +25,8 @@ on:
       - 'docs/**'
       - '.dockerignore'
       - '.github/workflows/release.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -33,6 +35,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.version.outputs.tag }}
+      release_version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -40,6 +45,20 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+      - name: Validate the release version
+        id: version
+        if: github.ref_type == 'tag' && (github.event_name == 'push' || github.event_name == 'release')
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF_NAME" != "v$version" && "$GITHUB_REF_NAME" != "node-v$version" ]]; then
+            echo "The release tag must be v$version or node-v$version." >&2
+            exit 1
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || [[ "${#version}" -gt 128 ]]; then
+            echo "The package version must also be a valid container tag." >&2
+            exit 1
+          fi
+          printf 'tag=%s\nversion=%s\n' "$GITHUB_REF_NAME" "$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm test
       - run: npm run docs:tools -- --check
@@ -68,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON((github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && '["ubuntu-22.04","ubuntu-24.04-arm","macos-15-intel","macos-15","windows-2022","windows-11-arm"]' || '["ubuntu-22.04"]') }}
+        runner: ${{ fromJSON((needs.verify.outputs.release_tag != '' || github.event_name == 'workflow_dispatch') && '["ubuntu-22.04","ubuntu-24.04-arm","macos-15-intel","macos-15","windows-2022","windows-11-arm"]' || '["ubuntu-22.04"]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -77,6 +96,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
       - run: npm ci
       - run: npm run build:binary
       - name: Exercise the standalone MCP executable
@@ -97,22 +117,26 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'node-v')
     needs: [verify, binaries]
+    if: needs.verify.outputs.release_tag != ''
     runs-on: ubuntu-latest
+    concurrency:
+      group: mcp-atlassian-release-${{ needs.verify.outputs.release_tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
+    env:
+      RELEASE_TAG: ${{ needs.verify.outputs.release_tag }}
+      RELEASE_VERSION: ${{ needs.verify.outputs.release_version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Validate the release tag and calculate the image name
+      - name: Calculate the image name
         id: metadata
         run: |
-          version="$(node -p "require('./package.json').version")"
-          test "$GITHUB_REF_NAME" = "node-v$version"
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: native-*
@@ -121,18 +145,36 @@ jobs:
       - name: Generate SHA-256 checksums for release downloads
         working-directory: artifacts
         run: |
-          test "$(ls mcp-atlassian-* | wc -l)" -eq 6
-          sha256sum mcp-atlassian-* mcp-atlassian.tgz > SHA256SUMS
+          sha256sum mcp-atlassian-linux-{x64,arm64} mcp-atlassian-darwin-{x64,arm64} \
+            mcp-atlassian-win32-{x64,arm64}.exe mcp-atlassian.tgz > SHA256SUMS
+      - name: Check existing release assets
+        id: existing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if assets="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            while read -r _ file; do
+              grep -Fxq "$file" <<< "$assets" || exit 0
+            done < artifacts/SHA256SUMS
+            if grep -Fxq SHA256SUMS <<< "$assets"; then
+              echo "complete=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        if: steps.existing.outputs.complete != 'true'
         with:
           platforms: arm64
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.existing.outputs.complete != 'true'
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: steps.existing.outputs.complete != 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        if: steps.existing.outputs.complete != 'true'
         with:
           context: .
           file: Dockerfile
@@ -141,7 +183,18 @@ jobs:
           tags: ${{ steps.metadata.outputs.image }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
       - name: Attach binaries and npm package to the tagged release
+        if: steps.existing.outputs.complete != 'true'
+        working-directory: artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_EXISTS: ${{ steps.existing.outputs.exists }}
         run: |
-          gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          mapfile -t files < <(awk '{print $2}' SHA256SUMS)
+          if [[ "$RELEASE_EXISTS" == 'true' ]]; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release upload "$RELEASE_TAG" SHA256SUMS --clobber
+          else
+            flags=(--verify-tag --generate-notes --title "$RELEASE_TAG")
+            if [[ "$RELEASE_VERSION" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$RELEASE_TAG" "${files[@]}" SHA256SUMS "${flags[@]}"
+          fi
