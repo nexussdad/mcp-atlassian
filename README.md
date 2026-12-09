@@ -4,7 +4,7 @@ Jira, Confluence, and Bitbucket MCP server for Server/Data Center and Cloud. Run
 
 ## Quick start
 
-For Data Center, put the URLs and personal access tokens for the services you use in a file that only your account can read. Keep the installation path in each URL.
+For Data Center, put the URLs and personal access tokens for the services you use in `.env`. Keep the installation path in each URL.
 
 ```dotenv
 JIRA_URL=https://jira.example.com/jira
@@ -13,7 +13,7 @@ CONFLUENCE_URL=https://wiki.example.com/confluence
 CONFLUENCE_PERSONAL_TOKEN=your-confluence-pat
 BITBUCKET_URL=https://bitbucket.example.com/bitbucket
 BITBUCKET_PERSONAL_TOKEN=your-bitbucket-pat
-READ_ONLY_MODE=true
+MCP_HTTP_TOKEN=your-mcp-client-token
 ```
 
 The Bitbucket tools cover repository and code browsing and pull request review. [Bitbucket setup](docs/bitbucket.mdx)
@@ -24,16 +24,20 @@ From source:
 git clone -b refactor/typescript https://github.com/nexussdad/mcp-atlassian.git
 cd mcp-atlassian
 npm ci
-codex mcp add atlassian -- node "$PWD/dist/cli.js" --env-file /absolute/path/atlassian.env
+npm start
 ```
 
-With a release package, pass its path or GitHub Release URL to npx:
+`npm start` reads `.env` and serves Streamable HTTP at `0.0.0.0:8000/mcp` by default. The server starts in read-only mode. Set `READ_ONLY_MODE=false` in `.env` to enable write tools.
+
+## Local stdio
+
+The MCP client starts the executable and exchanges MCP messages through its standard input and output. Choose the executable for your operating system and CPU. It includes the Node.js runtime and its dependencies.
 
 ```sh
-codex mcp add atlassian -- npx -y --package=/absolute/path/mcp-atlassian.tgz mcp-atlassian --env-file /absolute/path/atlassian.env
+codex mcp add atlassian -- /absolute/path/mcp-atlassian-linux-x64 --env-file /absolute/path/.env
 ```
 
-An OS-specific single executable bundles Node.js and can be registered directly. [Installation](docs/installation.mdx)
+From source, register `node "$PWD/dist/cli.js"` as the command. Keep `package.json` and the installed dependencies with `dist/`. The npm package includes compiled code and dependencies. [Installation](docs/installation.mdx)
 
 ## HTTP and Docker
 
@@ -43,7 +47,7 @@ Set a shared access token with `MCP_HTTP_TOKEN` in the server's environment or c
 docker build -t mcp-atlassian:local .
 docker run --rm --env-file /absolute/path/atlassian.env \
   -p 127.0.0.1:8000:8000 mcp-atlassian:local \
-  --transport streamable-http --host 0.0.0.0
+  --transport streamable-http
 codex mcp add atlassian --url http://127.0.0.1:8000/mcp --bearer-token-env-var MCP_HTTP_TOKEN
 ```
 

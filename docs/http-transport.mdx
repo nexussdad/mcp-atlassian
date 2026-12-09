@@ -2,7 +2,7 @@
 title: HTTP transport
 ---
 
-`--transport streamable-http` uses `/mcp`, with sessions by default. Add `--stateless` for stateless operation. `--transport sse` uses `/sse` with a messages endpoint at `/messages/`. The `--path` flag sets the MCP endpoint path. `GET /healthz` provides a readiness endpoint.
+`npm start` reads `.env` from the working directory and defaults to Streamable HTTP on `0.0.0.0:8000/mcp`, with sessions. When invoking the CLI or standalone executable directly, select HTTP with `--transport streamable-http`. Add `--stateless` for stateless operation. `--transport sse` uses `/sse` with a messages endpoint at `/messages/`. The `--path` flag sets the MCP endpoint path. `GET /healthz` provides a readiness endpoint.
 
 For a shared service, set `MCP_HTTP_TOKEN` and send it as a bearer header. For per-user access, the `Authorization` header also accepts `Basic` for upstream Basic credentials, `Token` for a Data Center PAT, and `Bearer` for OAuth or a Data Center PAT. For Cloud OAuth, provide `X-Atlassian-Cloud-Id` or configure `ATLASSIAN_OAUTH_CLOUD_ID`. `IGNORE_HEADER_AUTH=true` enables global credentials and ignores client authorization headers. Use `ALLOW_GLOBAL_CRED_FALLBACK=true` when client access is authenticated externally or deliberately limited to a trusted listener.
 

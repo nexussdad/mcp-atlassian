@@ -16,8 +16,9 @@ function csv(value?: string): string[] {
 }
 
 export function allTools(env: NodeJS.ProcessEnv): Tool[] {
-  const readOnly = truthy(env.READ_ONLY_MODE);
-  if (env.READ_ONLY_MODE && !readOnly && !/^(false|0|no|off)$/i.test(env.READ_ONLY_MODE.trim())) {
+  const setting = env.READ_ONLY_MODE?.trim() || "true";
+  const readOnly = truthy(setting);
+  if (!readOnly && !/^(false|0|no|off)$/i.test(setting)) {
     throw new Error("Invalid READ_ONLY_MODE. Set it to true or false.");
   }
   const tools = [...jiraTools(env), ...confluenceTools(env), ...bitbucketTools(env)];

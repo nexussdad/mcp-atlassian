@@ -17,7 +17,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/cli.js",
+    "start": "node dist/http-cli.js",
     "test": "npm run build && node --test tests/*.mjs",
     "prepare": "npm run build",
     "build:binary": "npm run build && node scripts/build-binary.mjs",

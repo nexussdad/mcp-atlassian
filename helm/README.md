@@ -59,7 +59,7 @@ See the `values.yaml` file for all configuration options.
 - **authMode**: `api-token`, `personal-token`, `oauth`, `byot`, or `external`
 - **transport**: `stdio`, `sse`, or `streamable-http`
 - **confluence/jira.enabled**: Enable/disable Confluence or Jira integration
-- **config.readOnlyMode**: Disable all write operations
+- **config.readOnlyMode** defaults to `true`. Set it to `false` to enable write tools.
 - **persistence.enabled**: Enable OAuth token persistence
 - **oauthProxy.enabled**: Expose MCP OAuth discovery + DCR routes (opt-in)
 - **oauthClientStorage.mode**: `default` (FastMCP storage) or `factory` (custom)

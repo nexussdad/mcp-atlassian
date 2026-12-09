@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
@@ -7,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { allTools } from '../dist/registry.js';
 import { startHttpServer } from '../dist/server.js';
@@ -91,6 +92,30 @@ test('HTTP client negotiates, lists and calls tools, keeping its bearer separate
     }).on('error', reject).end();
   });
   assert.equal(wrongHost, 403);
+});
+
+test('the npm start entry point reads .env and starts read-only Streamable HTTP by default', async t => {
+  const { calls, env } = await mockService(t);
+  const directory = await mkdtemp(join(tmpdir(), 'atlassian-mcp-start-'));
+  const settings = { ...env, MCP_ATLASSIAN_FILES_DIR: directory, MCP_HTTP_TOKEN: 'fixture-mcp', PORT: '0' };
+  await writeFile(join(directory, '.env'), Object.entries(settings).map(([key, value]) => `${key}=${value}`).join('\n'));
+  const entry = fileURLToPath(new URL('../dist/http-cli.js', import.meta.url));
+  const child = spawn(process.execPath, [entry], { cwd: directory, env: getDefaultEnvironment(), stdio: ['ignore', 'ignore', 'pipe'] });
+  const closed = once(child, 'close');
+  const client = newClient();
+  t.after(async () => {
+    await client.close();
+    child.kill();
+    await closed;
+    await rm(directory, { recursive: true, force: true });
+  });
+  const [message] = await once(child.stderr, 'data', { signal: AbortSignal.timeout(10_000) });
+  const port = String(message).match(/MCP streamable-http listening on 0\.0\.0\.0:(\d+)\/mcp/)?.[1];
+  assert.ok(port, String(message));
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+    requestInit: { headers: { Authorization: 'Bearer fixture-mcp' } },
+  }));
+  await assertReadOnlyWorkflow(client, calls);
 });
 
 test('public bind and browser origin require an MCP bearer token', async t => {

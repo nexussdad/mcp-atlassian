@@ -4,18 +4,29 @@ title: 安装与部署
 
 自部署 Bitbucket 可在同一份环境文件中设置 `BITBUCKET_URL` 和 `BITBUCKET_PERSONAL_TOKEN`。任何一种安装方式都可以单独启用 Bitbucket。[Bitbucket 配置](bitbucket.mdx)
 
-## Node 22 和 MCP 客户端
+## 从源码启动 HTTP 服务
 
-从源码下载，或者使用 GitHub Release 上的 `mcp-atlassian.tgz`。Release 压缩包包含已编译的 JavaScript 和锁定的运行依赖。已有本地压缩包时可离线安装。
+使用 Node.js 22 或更新版本。在仓库根目录的 `.env` 中填写所需服务的 URL、凭据和 `MCP_HTTP_TOKEN`，然后运行：
 
 ```sh
 npm ci
-npm run build
-codex mcp add atlassian -- node "$PWD/dist/cli.js" --env-file /absolute/path/atlassian.env
-claude mcp add --transport stdio atlassian -- node "$PWD/dist/cli.js" --env-file /absolute/path/atlassian.env
+npm start
 ```
 
-已有 Release asset 时，`--package` 也接受下载的文件或 asset URL。
+`npm ci` 负责安装依赖和编译。之后可以用 `npm start` 重启，默认监听 `0.0.0.0:8000`，客户端连接 `http://localhost:8000/mcp` 并发送 `MCP_HTTP_TOKEN`。默认只读，需要写入时设置 `READ_ONLY_MODE=false`。
+
+## 本地 stdio
+
+stdio 由 MCP 客户端按需启动进程，通过标准输入输出发送请求和接收结果。CLI 默认使用 stdio。配置文件可用绝对路径传入，方便客户端从其他目录启动。
+
+使用源码时，在同一项目目录保留 `dist/`、`package.json` 和 `node_modules/`，用 Node.js 22 或更新版本运行：
+
+```sh
+codex mcp add atlassian -- node "$PWD/dist/cli.js" --env-file "$PWD/.env"
+claude mcp add --transport stdio atlassian -- node "$PWD/dist/cli.js" --env-file "$PWD/.env"
+```
+
+GitHub Release 的 `mcp-atlassian.tgz` 包含已编译的 JavaScript 和运行依赖。`--package` 接受本地文件或 Release 下载地址。
 
 ```sh
 codex mcp add atlassian -- npx -y --package=/absolute/path/mcp-atlassian.tgz mcp-atlassian --env-file /absolute/path/atlassian.env
@@ -23,7 +34,7 @@ codex mcp add atlassian -- npx -y --package=/absolute/path/mcp-atlassian.tgz mcp
 
 ## 独立执行文件
 
-选择与系统和 CPU 匹配的 Release asset。macOS 和 Linux 下载后赋予执行权限。程序包含 Node 运行时。
+选择与系统和 CPU 匹配的 Release 文件。macOS 和 Linux 下载后赋予执行权限。程序自带 Node.js 运行时和依赖，可直接注册给 MCP 客户端。
 
 ```sh
 chmod +x /absolute/path/mcp-atlassian-linux-x64

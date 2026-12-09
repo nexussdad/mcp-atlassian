@@ -8,7 +8,7 @@ The CLI reads a dotenv file from the working directory or from `--env-file`. Val
 | --- | --- |
 | `JIRA_URL`, `CONFLUENCE_URL`, `BITBUCKET_URL` | Include the application's context path. Each URL enables its product. |
 | `JIRA_DEPLOYMENT`, `CONFLUENCE_DEPLOYMENT`, `BITBUCKET_DEPLOYMENT` | Explicitly set `cloud` or `data-center` for custom hosts. |
-| `READ_ONLY_MODE` | Removes write tools from discovery and invocation. |
+| `READ_ONLY_MODE` | Defaults to `true`. Set `false` to enable write tools. |
 | `ENABLED_TOOLS`, `TOOLSETS` | Comma-separated tool names or toolsets. Both restrictions apply. |
 | `JIRA_PROJECTS_FILTER`, `CONFLUENCE_SPACES_FILTER` | Restrict which projects or spaces tools may access. |
 | `BITBUCKET_PROJECTS_FILTER`, `BITBUCKET_WORKSPACES_FILTER` | Limit Bitbucket Data Center projects or Cloud workspaces. |

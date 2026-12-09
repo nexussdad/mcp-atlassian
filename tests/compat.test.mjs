@@ -60,8 +60,7 @@ async function calls(client, fixture, scenarios = probes, expected = responses) 
 test('stdio matches the upstream Cloud/DC/read-only contracts and Data Center tool replies', async t => {
   const fixture = await localDataCenter(t);
   for (const profile of ['dc', 'cloud', 'readonly']) {
-    const env = { ...fixture.env };
-    if (profile === 'readonly') env.READ_ONLY_MODE = 'true';
+    const env = profile === 'readonly' ? { ...fixture.env } : { ...fixture.env, READ_ONLY_MODE: 'false' };
     if (profile === 'cloud') {
       for (const service of ['JIRA', 'CONFLUENCE']) {
         env[service + '_DEPLOYMENT'] = 'cloud';
@@ -81,7 +80,7 @@ test('stdio matches the upstream Cloud/DC/read-only contracts and Data Center to
 
 test('stdio routes Cloud calls through a PAC file and preserves the upstream results', async t => {
   const fixture = await localDataCenter(t, true);
-  const env = { ...fixture.env, ATLASSIAN_PROXY_WPAD_ENABLE: 'true', ATLASSIAN_PROXY_WPAD_URL: fixture.origin + '/wpad.dat' };
+  const env = { ...fixture.env, READ_ONLY_MODE: 'false', ATLASSIAN_PROXY_WPAD_ENABLE: 'true', ATLASSIAN_PROXY_WPAD_URL: fixture.origin + '/wpad.dat' };
   for (const service of ['JIRA', 'CONFLUENCE']) {
     env[service + '_HTTP_PROXY'] = '';
     env[service + '_HTTPS_PROXY'] = '';
@@ -99,7 +98,7 @@ test('stdio routes Cloud calls through a PAC file and preserves the upstream res
 for (const mode of ['stateful', 'stateless', 'sse']) {
   test(mode + ' HTTP CLI preserves tool schemas and Data Center results', async t => {
     const fixture = await localDataCenter(t);
-    const endpoint = await httpEndpoint(t, { ...fixture.env, MCP_HTTP_TOKEN: 'mcp-fixture' }, mode);
+    const endpoint = await httpEndpoint(t, { ...fixture.env, READ_ONLY_MODE: 'false', MCP_HTTP_TOKEN: 'mcp-fixture' }, mode);
     const credentials = { Authorization: 'Bearer mcp-fixture' };
     const transport = mode === 'sse' ? new SSEClientTransport(endpoint, {
       requestInit: { headers: credentials },

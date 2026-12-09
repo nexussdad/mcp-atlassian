@@ -312,10 +312,8 @@ spec:
         {{- end }}
 
         # Server Configuration
-        {{- if .Values.config.readOnlyMode }}
         - name: READ_ONLY_MODE
-          value: "true"
-        {{- end }}
+          value: {{ .Values.config.readOnlyMode | quote }}
         {{- if .Values.config.loggingStdout }}
         - name: MCP_LOGGING_STDOUT
           value: "true"

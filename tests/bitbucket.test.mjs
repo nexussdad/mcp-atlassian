@@ -53,7 +53,7 @@ async function fixture(t, options = {}, respond = () => ({})) {
 
 test('Bitbucket discovery is opt-in and intersects read-only, toolsets and enabled tools', () => {
   assert.deepEqual(bitbucketTools({ BITBUCKET_PERSONAL_TOKEN: 'fixture' }), []);
-  const env = { BITBUCKET_URL: 'https://bitbucket.example.test/scm', BITBUCKET_PERSONAL_TOKEN: 'fixture' };
+  const env = { BITBUCKET_URL: 'https://bitbucket.example.test/scm', BITBUCKET_PERSONAL_TOKEN: 'fixture', READ_ONLY_MODE: 'false' };
   const tools = allTools(env);
   assert.equal(tools.length, 23);
   assert.equal(tools.filter(tool => tool.write).length, 5);
@@ -246,7 +246,7 @@ test('the stdio CLI exposes scoped Bitbucket reads and rejects writes in read-on
   const { url, env, calls } = await fixture(t, {}, () => ({ data: { slug: 'infra' } }));
   const client = new Client({ name: 'bitbucket-stdio', version: '1' });
   try {
-    await connectStdio(client, { ...env, READ_ONLY_MODE: 'true', TOOLSETS: 'bitbucket_repositories,bitbucket_pull_requests' },
+    await connectStdio(client, { ...env, TOOLSETS: 'bitbucket_repositories,bitbucket_pull_requests' },
       ['--bitbucket-url', url, '--bitbucket-projects-filter', 'CORE']);
     const { tools } = await client.listTools();
     assert.equal(tools.length, 11);
@@ -266,7 +266,7 @@ test('the HTTP CLI isolates Bitbucket request credentials from Jira and operator
   const { env, url, calls } = await fixture(t, {}, () => ({ data: { slug: 'infra' } }));
   const files = await mkdtemp(join(tmpdir(), 'mcp-bitbucket-'));
   t.after(() => rm(files, { recursive: true, force: true }));
-  const operator = { ...env, JIRA_URL: url, JIRA_PERSONAL_TOKEN: 'operator-jira', MCP_ATLASSIAN_FILES_DIR: files };
+  const operator = { ...env, READ_ONLY_MODE: 'false', JIRA_URL: url, JIRA_PERSONAL_TOKEN: 'operator-jira', MCP_ATLASSIAN_FILES_DIR: files };
   const endpoint = await httpEndpoint(t, operator, 'stateful');
   const bitbucket = new Client({ name: 'bitbucket-http', version: '1' });
   const jira = new Client({ name: 'jira-http', version: '1' });

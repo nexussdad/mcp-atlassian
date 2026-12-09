@@ -234,7 +234,7 @@ proxy:
 # Server Configuration
 config:
   # Read-only mode (disables all write operations)
-  readOnlyMode: false
+  readOnlyMode: true
 
   # Enable verbose logging
   verbose: false

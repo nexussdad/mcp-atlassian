@@ -34,12 +34,13 @@ const boolFlags: Record<string, string> = {
 const negatable = ["jira-ssl-verify", "confluence-ssl-verify", "bitbucket-ssl-verify"];
 const help = `Usage: mcp-atlassian [options]
 
-  --transport stdio|streamable-http|sse    default: stdio
+  --transport stdio|streamable-http|sse    defaults to stdio (npm start uses streamable-http)
   --host HOST --port PORT --path PATH     HTTP listener
   --stateless                              stateless Streamable HTTP
   --ssl-certfile PEM --ssl-keyfile PEM     HTTPS listener
   --env-file PATH                          service settings (default: .env)
-  --read-only --enabled-tools CSV --toolsets CSV
+  --read-only                              expose only read tools (the default)
+  --enabled-tools CSV --toolsets CSV
   --jira-url URL --jira-username USER --jira-token TOKEN
   --jira-personal-token TOKEN --jira-projects-filter CSV
   --[no-]jira-ssl-verify
