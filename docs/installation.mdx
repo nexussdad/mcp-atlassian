@@ -2,44 +2,128 @@
 title: 安装与部署
 ---
 
-自部署 Bitbucket 可在同一份环境文件中设置 `BITBUCKET_URL` 和 `BITBUCKET_PERSONAL_TOKEN`。任何一种安装方式都可以单独启用 Bitbucket。[Bitbucket 配置](bitbucket.mdx)
+## 配置与连接
 
-## 从源码启动 HTTP 服务
+在 `.env` 中填写要启用的 `JIRA_URL`、`CONFLUENCE_URL` 和 `BITBUCKET_URL`，保留各服务的实际路径前缀。程序默认从当前工作目录读取 `.env`，也可以通过 `--env-file` 指定绝对路径。Docker 使用 `docker run --env-file` 读取宿主机文件并向容器传入环境变量。[配置项](configuration.mdx) · [Bitbucket 配置](bitbucket.mdx)
 
-使用 Node.js 22 或更新版本。在仓库根目录的 `.env` 中填写所需服务的 URL、凭据和 `MCP_HTTP_TOKEN`，然后运行：
+本地 stdio 和共享账号的 HTTP 服务可在 `.env` 中填写各产品的 `*_PERSONAL_TOKEN`。自部署 Jira 或 Confluence 使用账号密码时，填写对应的 `*_USERNAME`，并把密码填在 `*_API_TOKEN` 中。Cloud 使用账号邮箱和 API token。[认证说明](authentication.mdx)
+
+默认只读。启用写工具时在服务端设置 `READ_ONLY_MODE=false`，实际操作仍由 Atlassian 按当前账户权限校验。修改后重启服务和客户端以刷新工具列表。通过 `--env-file` 注入配置的 Docker HTTP 容器需要重建，stdio 则由重启后的客户端启动新进程或容器。
+
+**HTTP 客户端**连接 `http://localhost:8000/mcp`。默认监听 `0.0.0.0:8000`。共享账号模式还须在服务端配置 `MCP_HTTP_TOKEN`，并在客户端环境中设置同一个值：
 
 ```sh
+codex mcp add atlassian --url http://localhost:8000/mcp --bearer-token-env-var MCP_HTTP_TOKEN
+```
+
+多人独立账号模式可以在服务端只填写产品地址和 `ATLASSIAN_EXTERNAL_AUTH_ENABLE=true`。每个客户端用自己的 `X-Atlassian-Jira-Personal-Token`、`X-Atlassian-Confluence-Personal-Token` 或 `X-Atlassian-Bitbucket-Personal-Token`。Jira 和 Confluence 也可共用一组 `Authorization: Basic …`，同传时两者优先使用 Basic，Bitbucket 仍使用自己的令牌。Bitbucket 可改用 `X-Atlassian-Bitbucket-Access-Token`，两种 Bitbucket 令牌只能选一个。开启 `MCP_HTTP_TOKEN` 后，`Authorization` 用于 MCP 自身的 Bearer 认证，上游 PAT 继续用各产品专用请求头。只读配置由服务端统一管理。跨机器传送凭据时使用 HTTPS。[Codex 请求头示例](https://github.com/nexussdad/mcp-atlassian/blob/refactor/typescript/README.md#http-clients-and-credentials) · [HTTP 配置](http-transport.mdx)
+
+## 安装方式
+
+### 源码部署
+
+使用 Node.js 22 或更新版本。克隆仓库并安装依赖，`npm ci` 会同时编译 TypeScript 到 `dist/`。
+
+```sh
+git clone -b refactor/typescript https://github.com/nexussdad/mcp-atlassian.git
+cd mcp-atlassian
 npm ci
+```
+
+#### HTTP 服务器
+
+在仓库根目录配置 `.env`。运行 `npm start` 即可按默认地址启动 Streamable HTTP。
+
+```sh
 npm start
 ```
 
-`npm ci` 负责安装依赖和编译。之后可以用 `npm start` 重启，默认监听 `0.0.0.0:8000`，客户端连接 `http://localhost:8000/mcp` 并发送 `MCP_HTTP_TOKEN`。默认只读，需要写入时设置 `READ_ONLY_MODE=false`。
+修改 TypeScript 源码后，执行 `npm run build` 再重启。
 
-## 本地 stdio
+#### 本地 stdio
 
-stdio 由 MCP 客户端按需启动进程，通过标准输入输出发送请求和接收结果。CLI 默认使用 stdio。配置文件可用绝对路径传入，方便客户端从其他目录启动。
-
-使用源码时，在同一项目目录保留 `dist/`、`package.json` 和 `node_modules/`，用 Node.js 22 或更新版本运行：
+stdio 由 MCP 客户端按需启动进程，通过标准输入和输出通信。在仓库根目录运行以下任一注册命令。JavaScript 产物需要与 `package.json` 和 `node_modules/` 放在同一项目目录中。
 
 ```sh
-codex mcp add atlassian -- node "$PWD/dist/cli.js" --env-file "$PWD/.env"
-claude mcp add --transport stdio atlassian -- node "$PWD/dist/cli.js" --env-file "$PWD/.env"
+codex mcp add atlassian -- node "$PWD/dist/cli.js" --transport stdio --env-file "$PWD/.env"
+claude mcp add --transport stdio atlassian -- node "$PWD/dist/cli.js" --transport stdio --env-file "$PWD/.env"
 ```
 
-GitHub Release 的 `mcp-atlassian.tgz` 包含已编译的 JavaScript 和运行依赖。`--package` 接受本地文件或 Release 下载地址。
+### 二进制文件部署
+
+从 GitHub Release 下载与系统和 CPU 架构对应的文件。可执行文件包含 Node.js 运行时和依赖。[下载二进制](https://github.com/nexussdad/mcp-atlassian/releases)
+
+| 操作系统 | x64 | ARM64 |
+| --- | --- | --- |
+| macOS | `mcp-atlassian-darwin-x64`（Intel） | `mcp-atlassian-darwin-arm64`（Apple Silicon） |
+| Linux | `mcp-atlassian-linux-x64`（`x86_64`） | `mcp-atlassian-linux-arm64`（`aarch64`） |
+| Windows | `mcp-atlassian-win32-x64.exe` | `mcp-atlassian-win32-arm64.exe` |
+
+macOS 和 Linux 下载后用 `chmod +x 文件名` 赋予执行权限。如果 macOS 拦截首次启动，先按 `SHA256SUMS` 核对文件，再到系统设置的「隐私与安全性」中允许打开。Windows 在 PowerShell 中直接运行 `.exe`。将下面示例中的名称替换为你下载的文件名。
+
+#### HTTP 服务器
+
+把 `.env` 放在当前工作目录，运行对应命令。二进制默认使用 stdio，使用 `--transport streamable-http` 启动 HTTP，地址默认是 `0.0.0.0:8000`。
 
 ```sh
-codex mcp add atlassian -- npx -y --package=/absolute/path/mcp-atlassian.tgz mcp-atlassian --env-file /absolute/path/atlassian.env
+# macOS Apple Silicon
+./mcp-atlassian-darwin-arm64 --transport streamable-http
+
+# Linux x64
+./mcp-atlassian-linux-x64 --transport streamable-http
 ```
 
-## 独立执行文件
+```powershell
+# Windows x64
+.\mcp-atlassian-win32-x64.exe --transport streamable-http
+```
 
-选择与系统和 CPU 匹配的 Release 文件。macOS 和 Linux 下载后赋予执行权限。程序自带 Node.js 运行时和依赖，可直接注册给 MCP 客户端。
+配置文件在别处时传入 `--env-file <绝对路径>`。
+
+#### 本地 stdio
+
+在存放二进制和 `.env` 的目录运行对应的注册命令。Codex 会按需启动它。
 
 ```sh
-chmod +x /absolute/path/mcp-atlassian-linux-x64
-codex mcp add atlassian -- /absolute/path/mcp-atlassian-linux-x64 --env-file /absolute/path/atlassian.env
+# macOS Apple Silicon
+codex mcp add atlassian -- "$PWD/mcp-atlassian-darwin-arm64" --transport stdio --env-file "$PWD/.env"
+
+# Linux x64
+codex mcp add atlassian -- "$PWD/mcp-atlassian-linux-x64" --transport stdio --env-file "$PWD/.env"
 ```
+
+```powershell
+# Windows x64
+codex mcp add atlassian -- "$PWD\mcp-atlassian-win32-x64.exe" --transport stdio --env-file "$PWD\.env"
+```
+
+### Docker 部署
+
+镜像包含 Linux amd64 和 arm64 两种架构。使用以下示例版本，或在源码目录执行 `docker build -t mcp-atlassian:local .`，再将下方的镜像名替换为 `mcp-atlassian:local`。
+
+```sh
+docker pull ghcr.io/nexussdad/mcp-atlassian:0.25.1
+```
+
+#### HTTP 服务器
+
+在 `.env` 所在目录运行：
+
+```sh
+docker run --rm -d --name mcp-atlassian --env-file .env -p 127.0.0.1:8000:8000 ghcr.io/nexussdad/mcp-atlassian:0.25.1 --transport streamable-http
+```
+
+容器内监听 `0.0.0.0:8000`，上述映射使宿主机可用 `http://localhost:8000/mcp` 连接。若要在宿主机所有网卡发布端口，可用 `-p 8000:8000`。跨主机访问可使用 HTTPS 反向代理或服务器 TLS。[Docker 生产部署](advanced/docker-production.mdx)
+
+#### 本地 stdio
+
+Codex 按需启动容器，`-i` 保持标准输入开启。使用 `.env` 的绝对路径传入配置。
+
+```sh
+codex mcp add atlassian -- docker run --rm -i --env-file "$PWD/.env" ghcr.io/nexussdad/mcp-atlassian:0.25.1 --transport stdio
+```
+
+## 构建与发布
 
 ### 从源码编译二进制
 
@@ -54,20 +138,19 @@ npm run build:binary
 
 ### 发布新版本
 
-在包含 Node.js 实现的分支上更新版本并推送版本标签。例如当前版本为 `0.25.0` 时：
+在包含 Node.js 实现的分支上更新版本并推送版本标签。例如当前版本为 `0.25.1` 时：
 
 ```sh
 npm version patch
-git push origin HEAD v0.25.1
+git push origin HEAD v0.25.2
 ```
 
 发布工作流接受 `v<version>` 和 `node-v<version>` 标签，版本须与 `package.json` 一致。推送标签后，工作流会构建 Linux、macOS 和 Windows 的 x64 与 ARM64 二进制，连同 npm 包和 `SHA256SUMS` 上传到 GitHub Release。Linux amd64 与 arm64 Docker 镜像发布到 GHCR。在 GitHub 发布对应标签的 Release 也会触发构建并补齐附件。
 
-## Docker
+### 使用 Release 的 npm 包
+
+`mcp-atlassian.tgz` 包含已编译的 JavaScript 和运行依赖。安装或运行它需要 Node.js 22 或更新版本。`--package` 接受本地文件或 Release 下载地址。
 
 ```sh
-docker build -t mcp-atlassian:local .
-docker run --rm -i --env-file /absolute/path/atlassian.env mcp-atlassian:local
+codex mcp add atlassian -- npx -y --package=/absolute/path/mcp-atlassian.tgz mcp-atlassian --transport stdio --env-file /absolute/path/.env
 ```
-
-要独立运行 HTTP 服务，可参考 [HTTP 配置](http-transport.mdx)。

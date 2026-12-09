@@ -22,4 +22,4 @@ The CLI reads a dotenv file from the working directory or from `--env-file`. Val
 | `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE` | Additional CA bundle for self-hosted services. |
 | `JIRA_CLIENT_CERT`, `JIRA_CLIENT_KEY` | Jira client certificate and key. Confluence and Bitbucket use their respective prefixes. |
 
-For HTTP, set `TRANSPORT`, `HOST`, `PORT`, and optionally `STREAMABLE_HTTP_PATH`. [HTTP transport](http-transport.mdx)
+`npm start` defaults to Streamable HTTP at `0.0.0.0:8000/mcp`. Set `TRANSPORT`, `HOST`, `PORT`, or `STREAMABLE_HTTP_PATH` to override those defaults. The CLI, the standalone binary, and the Docker entry point default to stdio. [HTTP transport](http-transport.mdx)
