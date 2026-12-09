@@ -1,6 +1,6 @@
 {
   "name": "@nexussdad/mcp-atlassian",
-  "version": "0.25.0",
+  "version": "0.25.1",
   "description": "Jira, Confluence, and Bitbucket Model Context Protocol server for Node.js",
   "license": "MIT",
   "type": "module",
