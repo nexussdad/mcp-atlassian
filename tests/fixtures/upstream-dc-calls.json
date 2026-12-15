@@ -278,7 +278,7 @@
         "version": 1,
         "attachments": [],
         "content": {
-          "value": "Release\n-------\n\n| Service | Status |\n| --- | --- |\n| Jira | [Ready] |\n\n```javascript\nif (ready) {\n  console.log(\"go\");\n}\n```\n\n> **Release note**\n>\n> Tested on **Data Center**.\n\nPreview: ![fixture.png]({fixture_origin}/wiki/download/attachments/77/fixture.png)",
+          "value": "Release\n-------\n\n| Service | Status |\n| --- | --- |\n| Jira | [Ready] |\n\n```javascript\nif (ready) {\n  console.log(\"go\");\n}\n```\n\n> **Release note**\n>\n> Tested on **Data Center**.\n\nPreview: ![Preview]({fixture_origin}/wiki/download/attachments/77/fixture.png)",
           "format": "markdown"
         }
       }

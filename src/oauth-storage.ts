@@ -52,7 +52,9 @@ class FileStorage implements OAuthStorageBackend {
     const consumed = filename + "." + randomBytes(8).toString("hex") + ".used";
     try { await rename(filename, consumed); }
     catch (error) { if (absent(error)) return; throw error; }
+    // Concurrent consumers on Windows can lose the renamed path before open.
     try { return await readFile(consumed, "utf8"); }
+    catch (error) { if (absent(error)) return; throw error; }
     finally { await rm(consumed, { force: true }); }
   }
 }
@@ -63,6 +65,10 @@ async function storageBackend(env: NodeJS.ProcessEnv): Promise<OAuthStorageBacke
   if (mode !== "factory") throw new Error("ATLASSIAN_OAUTH_CLIENT_STORAGE_MODE must be default or factory.");
   const location = env.ATLASSIAN_OAUTH_CLIENT_STORAGE_FACTORY?.trim();
   if (!location) throw new Error("Set ATLASSIAN_OAUTH_CLIENT_STORAGE_FACTORY to a Node module and export.");
+  // No built-in third-party storage namespaces are trusted by the Node distribution.
+  if (!/^(true|1|yes|on)$/i.test(env.ATLASSIAN_OAUTH_CLIENT_STORAGE_ALLOW_ARBITRARY_FACTORY ?? "")) {
+    throw new Error("External storage factories require ATLASSIAN_OAUTH_CLIENT_STORAGE_ALLOW_ARBITRARY_FACTORY=true.");
+  }
   const [module, name = "default"] = location.split("#");
   if (!module || !name) throw new Error("OAuth storage factory uses module#export syntax.");
   const specifier = isAbsolute(module) || module.startsWith(".") ? pathToFileURL(resolve(module)).href : module;

@@ -120,9 +120,9 @@ export function jiraReportTools(client: Api, cloud: boolean, env: NodeJS.Process
     const {created, updated, duedate, resolutiondate, status} = issue.fields ?? {};
     const data: IssueDates = {issue_key: args.issue_key, created: iso(created), updated: iso(updated),
       due_date: iso(duedate), resolution_date: iso(resolutiondate), current_status: status?.name || undefined};
-    if (args.include_status_changes && Array.isArray(issue.changelog?.histories)) {
+    if (history && Array.isArray(issue.changelog?.histories)) {
       const timeline = statusTimeline(issue.changelog.histories, data.created);
-      if (timeline.changes.length) data.status_changes = timeline.changes;
+      if (args.include_status_changes && timeline.changes.length) data.status_changes = timeline.changes;
       if (args.include_status_summary && timeline.summary.length) data.status_summary = timeline.summary;
     }
     return data;

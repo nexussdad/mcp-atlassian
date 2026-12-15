@@ -47,7 +47,11 @@ function blocks(tokens: Token[]): ADF[] {
           content: token.text ? [{ type: "text", text: token.text }] : [] });
         break;
       case "list": {
-        const items: ADF[] = token.items.map((item: { tokens: Token[] }) => ({ type: "listItem", content: blocks(item.tokens) }));
+        const items: ADF[] = token.items.map((item: Tokens.ListItem) => {
+          const parts = blocks(item.tokens);
+          if (item.task && parts[0]?.type === "paragraph") parts[0].content?.unshift({ type: "text", text: item.checked ? "[x] " : "[ ] " });
+          return { type: "listItem", content: parts };
+        });
         content.push({ type: token.ordered ? "orderedList" : "bulletList", ...(token.ordered ? { attrs: { order: token.start || 1 } } : {}), content: items });
         break;
       }
@@ -77,13 +81,20 @@ function blocks(tokens: Token[]): ADF[] {
 
 function jiraWiki(markdown: string): string {
   const fenced: string[] = [];
-  return markdown.replace(/^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gm, (_, lang, text) => {
+  return markdown.replaceAll("\u0000", "").replace(/^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gm, (_, lang, text) => {
     const i = fenced.push(`{code${lang.trim() ? ":" + lang.trim() : ""}}\n${text}{code}`) - 1;
     return "\u0000" + i + "\u0000";
   }).replace(/^(#{1,6})\s+(.+)$/gm, (_, markers, title) => `h${markers.length}. ${title}`)
     .replace(/\*\*([^*]+)\*\*/g, "*$1*").replace(/`([^`\n]+)`/g, "{{$1}}")
-    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, "!$2!").replace(/\[([^\]]+)\]\(([^)]+)\)/g, "[$1|$2]")
-    .replace(/^(\s*)-\s+/gm, "$1* ").replace(/^(\s*)\d+\.\s+/gm, "$1# ")
+    .replace(/~~([^~\n]+)~~/g, "-$1-")
+    .replace(/!?\[[^\[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, raw => {
+      const token = marked.Lexer.lexInline(raw)[0];
+      if (token?.type !== "link" && token?.type !== "image") return raw;
+      const link = token as Tokens.Link;
+      return token.type === "image" ? "!" + link.href + "!" : "[" + link.text + "|" + link.href + "]";
+    })
+    .replace(/^([ \t]*)([-*+]|\d+\.)[ \t]+/gm, (_, spaces, marker) =>
+      (/^\d/.test(marker) ? "#" : "*").repeat(1 + Math.floor(spaces.replaceAll("\t", "  ").length / 2)) + " ")
     .replace(/\u0000(\d+)\u0000/g, (_, i) => fenced[Number(i)]);
 }
 
@@ -112,7 +123,15 @@ function adfMarkdown(node: ADF): string {
     case "mention": return String(node.attrs?.text ?? node.attrs?.id ?? "");
     case "inlineCard": return String(node.attrs?.url ?? "");
     case "rule": return "\n---\n";
-    case "listItem": return "- " + plain.trim() + "\n";
+    case "taskItem": return "- [" + (node.attrs?.state === "DONE" ? "x" : " ") + "] " + plain.trim() + "\n";
+    case "listItem": return "- " + plain.trim().replace(/\n+/g, "\n  ") + "\n";
+    case "table": {
+      const rows = (node.content ?? []).map(row => (row.content ?? []).map(cell =>
+        adfMarkdown(cell).trim().replaceAll("|", "\\|").replace(/\n+/g, " ")));
+      if (!rows.length) return "";
+      rows.splice(1, 0, rows[0].map(() => "---"));
+      return rows.map(row => "| " + row.join(" | ") + " |").join("\n") + "\n\n";
+    }
     case "blockquote": return plain.trim().split("\n").map(line => "> " + line).join("\n") + "\n\n";
     default: return plain;
   }
@@ -120,10 +139,17 @@ function adfMarkdown(node: ADF): string {
 
 export function jiraMarkdown(value: unknown): string {
   if (typeof value === "string") {
-    return value.replace(/^h([1-6])\.\s+(.+)$/gm, (_, n, title) => "#".repeat(Number(n)) + " " + title)
-      .replace(/\{code(?::([^}]*))?\}([\s\S]*?)\{code\}/g, (_, lang, body) => "```" + (lang ?? "") + body + "```")
-      .replace(/\{\{([^}]+)\}\}/g, "`$1`").replace(/\[([^|\]]+)\|([^\]]+)\]/g, "[$1]($2)")
-      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "**$1**");
+    const code: string[] = [];
+    return value.replaceAll("\u0000", "").replace(/\{code(?::([^}]*))?\}([\s\S]*?)\{code\}/g, (_, lang, body) => {
+      const fence = "```";
+      const text = body.replace(/^\r?\n/, "");
+      return "\u0000" + (code.push(fence + (lang ?? "") + "\n" + text + (text.endsWith("\n") ? "" : "\n") + fence) - 1) + "\u0000";
+    }).replace(/^h([1-6])\.\s+(.+)$/gm, (_, n, title) => "#".repeat(Number(n)) + " " + title)
+      .replace(/^([*#]+)[ \t]+/gm, (_, marks) => "  ".repeat(marks.length - 1) + (marks.endsWith("#") ? "1. " : "- "))
+      .replace(/(^|[\s(])-(?!\s)([^-\n]*[^\s-])-(?=$|[\s.,!?;)])/gm, "$1~~$2~~")
+      .replace(/\{\{([^}]+)\}\}/g, "`$1`").replace(/\[([^\[|\]\n]+)\|([^\]\n]+)\]/g, "[$1]($2)")
+      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "**$1**")
+      .replace(/\u0000(\d+)\u0000/g, (_, i) => code[Number(i)]);
   }
   if (value && typeof value === "object" && (value as ADF).type === "doc") return adfMarkdown(value as ADF).trim();
   return "";

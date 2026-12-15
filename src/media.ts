@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ContentBlock } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { Api, MediaResult, segment, type Tool } from "./core.js";
+import { Api, ApiError, MediaResult, segment, type Tool } from "./core.js";
 
 const fileLimit = 50 * 1024 * 1024;
 const sizeLimit = fileLimit;
@@ -12,6 +12,10 @@ const id = z.string().min(1);
 const imageTypes: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp",
+};
+const fileTypes: Record<string, string> = {
+  ".txt": "text/plain", ".csv": "text/csv", ".md": "text/markdown", ".json": "application/json",
+  ".xml": "application/xml", ".pdf": "application/pdf", ".zip": "application/zip", ".drawio": "application/vnd.jgraph.mxfile",
 };
 const mime = (name: string) => imageTypes[extname(name).toLowerCase()] ?? "application/octet-stream";
 
@@ -61,7 +65,7 @@ export function decodeFile(value: string): Buffer {
   return bytes;
 }
 
-export function attachmentForm(name: string, bytes: Buffer, comment?: string, minorEdit?: boolean, mediaType = mime(name)): FormData {
+export function attachmentForm(name: string, bytes: Buffer, comment?: string, minorEdit?: boolean, mediaType = fileTypes[extname(name).toLowerCase()] ?? mime(name)): FormData {
   if (!name || /[/\\\x00-\x1f]/.test(name) || name === "." || name === "..") throw new Error("Invalid attachment filename.");
   const form = new FormData();
   form.append("file", new Blob([Uint8Array.from(bytes)], { type: mediaType }), name);
@@ -92,8 +96,18 @@ function blob(item: Attachment, bytes: Buffer, namespace: string): ContentBlock 
   } };
 }
 
+function decodeText(item: Attachment, bytes: Buffer): string | undefined {
+  const [type, ...params] = item.media.toLowerCase().split(";").map(part => part.trim());
+  const known = /^(text\/|application\/(?:.+\+)?(?:json|xml|yaml|x-yaml)$)/.test(type);
+  const generic = /^(?:application\/(?:octet-stream|binary)|binary\/octet-stream)?$/.test(type);
+  if (!known && !(generic && /\.(csv|html?|java|json|log|markdown|md|tsv|txt|xml|ya?ml)$/i.test(item.name))) return;
+  const charset = params.find(p => /^charset\s*=/.test(p))?.split("=")[1].trim().replaceAll('"', "") ?? "utf-8";
+  if (bytes.includes(0) || !/^(utf-?8|(?:us-)?ascii)$/.test(charset) || (charset.endsWith("ascii") && bytes.some(b => b > 127))) return;
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return; }
+}
+
 async function downloadList(api: Api, source: Attachment[], cloud: boolean,
-  reference: Record<string, string>, images: boolean, textForFiles: boolean): Promise<MediaResult> {
+  reference: Record<string, string>, images: boolean, textForFiles: boolean, decode = false): Promise<MediaResult> {
   const items = images ? source.filter(item => item.media.startsWith("image/")) : source;
   const content: ContentBlock[] = [];
   const failed = [];
@@ -103,7 +117,13 @@ async function downloadList(api: Api, source: Attachment[], cloud: boolean,
       if (!remaining) throw new Error("Inline response budget exhausted.");
       const data = await download(api, item, cloud, Math.min(fileLimit, remaining));
       remaining -= data.length;
-      if (images) content.push({ type: "image", mimeType: item.media, data: data.toString("base64") });
+      if (textForFiles && /<(?:html|!doctype html)\b/i.test(data.toString("utf8", 0, 512)) &&
+          /(?:name=["']os_username|id=["']login-form|<title>[^<]*log in)/i.test(data.toString("utf8", 0, 32768))) {
+        throw new Error("Jira returned a login page. Check attachment authentication.");
+      }
+      const decoded = decode && !images ? decodeText(item, data) : undefined;
+      if (decoded !== undefined) content.push({ type: "text", text: "Attachment: " + item.name.replace(/[\r\n]/g, "_") + "\n\n" + decoded });
+      else if (images) content.push({ type: "image", mimeType: item.media, data: data.toString("base64") });
       else if (textForFiles && !item.media.startsWith("image/")) content.push(text({
         success: true, ...reference, filename: item.name, mime_type: item.media, encoding: "base64", content: data.toString("base64"),
       }));
@@ -124,8 +144,8 @@ export function jiraMediaTools(api: Api, cloud: boolean): Tool[] {
   return [false, true].map(images => ({
     name: images ? "jira_get_issue_images" : "jira_download_attachments",
     description: images ? "Read image attachments." : "Download Jira attachments.",
-    input: { issue_key: id },
-    async run({ issue_key }) {
+    input: { issue_key: id, ...(!images ? { decode_text: z.boolean().default(false) } : {}) },
+    async run({ issue_key, decode_text }) {
       const issue = await api.request(`${prefix}/issue/${segment(issue_key)}`, { query: { fields: "attachment" } });
       const records = (issue.fields?.attachment ?? []) as Array<Record<string, any>>;
       const items = records.map(a => ({
@@ -133,7 +153,7 @@ export function jiraMediaTools(api: Api, cloud: boolean): Tool[] {
         media: a.mimeType && a.mimeType !== "application/octet-stream" ? a.mimeType : mime(a.filename),
         path: cloud ? `${prefix}/attachment/content/${segment(a.id)}` : api.relativeLink(a.content),
       }));
-      return downloadList(api, items, cloud, { issue_key: issue.key || issue_key }, images, true);
+      return downloadList(api, items, cloud, { issue_key: issue.key || issue_key }, images, true, decode_text);
     },
   }));
 }
@@ -171,7 +191,12 @@ export function confluenceMediaTools(api: Api, cloud: boolean, ensurePage: (id: 
       .find((a: { title: string }) => a.title === name);
     const path = found ? `${list}/${segment(found.id)}/data` : list;
     const deferred = cloud && !found && comment?.includes(",");
-    const result = await api.request(path, { method: "POST", form: attachmentForm(name, data, deferred ? undefined : comment, minor) });
+    const type = /^\s*(?:<\?xml[^>]*>\s*)?<mxfile\b/i.test(data.toString("utf8", 0, 1024)) ? "application/vnd.jgraph.mxfile" : undefined;
+    const send = (media?: string) => api.request(path, { method: "POST", form: attachmentForm(name, data, deferred ? undefined : comment, minor, media) });
+    const result = await send(type).catch(error => {
+      if (!found || !(error instanceof ApiError && error.status === 415)) throw error;
+      return send("application/octet-stream");
+    });
     const uploaded = result.results?.[0] ?? result;
     if (deferred && uploaded.id && uploaded.version?.number) {
       try {

@@ -793,10 +793,15 @@
     "tool": {
       "name": "jira_download_attachments",
       "title": "Download Attachments",
-      "description": "Download attachments from a Jira issue.\n\nReturns attachment contents as base64-encoded content so that they are\navailable over the MCP protocol without requiring filesystem access on\nthe server. Image attachments are returned as ``EmbeddedResource`` blobs;\nall other attachments (documents, archives, etc.) are returned as\n``TextContent`` carrying a base64 payload, since many MCP clients only\nforward ``EmbeddedResource`` blobs for recognized image MIME types and\notherwise drop the attachment (#1419).",
+      "description": "Download attachments from a Jira issue. Set decode_text to true for readable UTF-8 or ASCII files with a filename header.\n\nBy default returns attachment contents as base64-encoded content so that they are\navailable over the MCP protocol without requiring filesystem access on\nthe server. Image attachments are returned as ``EmbeddedResource`` blobs;\nall other attachments (documents, archives, etc.) are returned as\n``TextContent`` carrying a base64 payload, since many MCP clients only\nforward ``EmbeddedResource`` blobs for recognized image MIME types and\notherwise drop the attachment (#1419).",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "decode_text": {
+            "description": "Decode supported text attachments.",
+            "type": "boolean",
+            "default": false
+          },
           "issue_key": {
             "description": "Jira issue key (e.g., 'PROJ-123', 'ACV2-642')",
             "pattern": "^[A-Z][A-Z0-9_]+-\\d+(?:-\\d+)*$",

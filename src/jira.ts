@@ -7,7 +7,7 @@ import { JiraScope } from "./jira-scope.js";
 import { productService } from "./auth.js";
 import { jiraMediaTools } from "./media.js";
 import { z } from "zod";
-import { Api, segment, type Tool } from "./core.js";
+import { Api, ApiError, segment, type Tool } from "./core.js";
 import { register } from "./jira-tool.js";
 import { JiraCommentPolicy, retainMedia } from "./jira-comments.js";
 import { serviceDeskTools } from "./jira-service-desk.js";
@@ -162,7 +162,17 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
     key = await commentPolicy.add(key, publicComment);
     if (publicComment !== undefined) {
       if (visibility !== undefined) throw new Error("Use public for JSM or visibility for Jira issue comments.");
-      return client.request(`rest/servicedeskapi/request/${segment(key)}/comment`, {
+      const request = "rest/servicedeskapi/request/" + segment(key);
+      if (publicComment === false) {
+        try { await client.request(request, { experimentalApi: true }); }
+        catch (error) {
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+          return client.request(issue(key) + "/comment", { method: "POST", body: {
+            body: document(body, cloud), properties: [{ key: "sd.public.comment", value: { internal: true } }],
+          } });
+        }
+      }
+      return client.request(request + "/comment", {
         experimentalApi: true, method: "POST", body: { body, public: publicComment },
       });
     }
@@ -470,7 +480,7 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
       if (args.components !== undefined) fields.components = list(args.components).map(name => ({ name }));
       if (args.assignee) {
         const user = await findUser(args.assignee);
-        if (!user) throw new Error("Jira assignee was not found.");
+        if (!(cloud ? user?.accountId : user?.name)) throw new Error("Jira assignee was not found.");
         fields.assignee = assign(cloud ? user.accountId : user.name);
       }
       const created = await client.request(`${prefix}/issue`, { method: "POST", query: cloud ? undefined : { updateHistory: false }, body: { fields } });
@@ -514,7 +524,8 @@ export function jiraTools(env: NodeJS.ProcessEnv): Tool[] {
       const attach = async (filename: string, read: () => Promise<Buffer>) => {
         try {
           const data = await client.request(issue(key) + "/attachments", { method: "POST", form: attachmentForm(filename, await read()) });
-          attachmentResults.push({ filename, success: true, attachments: data });
+          const id = (Array.isArray(data) ? data[0] : data)?.id;
+          attachmentResults.push({ filename, success: true, ...(id != null ? { attachment_id: String(id) } : {}), attachments: data });
           if (!operations_performed.includes("attachments_uploaded")) operations_performed.push("attachments_uploaded");
         } catch (error) {
           attachmentResults.push({ filename, success: false });

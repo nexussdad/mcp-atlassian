@@ -11,11 +11,11 @@ function image(node: HTMLElement): string {
   if (filename) {
     const root = source.getElementsByTagName("ri:page").length ? null : source.getAttribute("data-confluence-attachment-root");
     const url = root ? root + encodeURIComponent(filename) : filename;
-    return `![${filename}](${url})`;
+    return `![${node.getAttribute("ac:alt") ?? filename}](${url})`;
   }
   const url = source.getAttribute("ri:value");
   const path = url && URL.parse(url)?.pathname;
-  return url ? `![${path?.split("/").at(-1) || "image"}](${url})` : "";
+  return url ? `![${node.getAttribute("ac:alt") ?? (path?.split("/").at(-1) || "image")}](${url})` : "";
 }
 const markdown = new TurndownService({
   headingStyle: "setext", codeBlockStyle: "fenced", bulletListMarker: "*", preformattedCode: true,
@@ -52,6 +52,12 @@ function macro(node: HTMLElement): string {
 
 markdown.addRule("confluence-macro", { filter: isMacro, replacement: (_content, node) => macro(node) });
 markdown.addRule("confluence-image", { filter: node => nameOf(node) === "ac:image", replacement: (_content, node) => image(node) });
+markdown.addRule("confluence-task", { filter: node => nameOf(node) === "ac:task", replacement: (_, node) => {
+  const child = (tag: string) => Array.from(node.children).find(item => nameOf(item) === tag);
+  const body = child("ac:task-body");
+  return "\n- [" + (child("ac:task-status")?.textContent === "complete" ? "x" : " ") + "] " +
+    (body ? markdown.turndown(body as HTMLElement).trim() : "") + "\n";
+} });
 markdown.addRule("confluence-date", { filter: "time", replacement: (content, node) => content || node.getAttribute("datetime") || "" });
 markdown.addRule("confluence-table", { filter: "table", replacement: (_content, node) => {
   const table = node as HTMLTableElement;

@@ -83,7 +83,7 @@ test("Cloud changelogs retain per-issue limits and date reports use expanded sta
   ]);
   const noChanges = await call("get_issue_dates", {issue_key: "OPS-1", include_status_changes: false});
   assert.equal(noChanges.status_changes, undefined);
-  assert.equal(noChanges.status_summary, undefined);
+  assert.deepEqual(noChanges.status_summary, dates.status_summary);
 });
 
 test("Cloud move resolves matching type and verifies the issue's new project by stable ID", async t => {

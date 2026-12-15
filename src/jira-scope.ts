@@ -166,7 +166,7 @@ export class JiraScope {
           const data: unknown = typeof value === "string" ? JSON.parse(value) : value;
           if (!record(data)) throw new Error("Expected a Jira field object.");
           for (const [key, field] of Object.entries(data)) {
-            if (key === "project" || key === "issuelinks" || key === "subtasks" || key === "comment") {
+            if (/^(project|issuelinks|subtasks|comment|fields|update|transition)$/i.test(key.trim())) {
               throw new Error("Use a dedicated Jira tool for this field while JIRA_PROJECTS_FILTER is enabled.");
             }
             if (/^(?:parent|epic[_ ]?(?:key|link))$/i.test(key) && field) {

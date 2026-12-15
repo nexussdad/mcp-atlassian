@@ -9,11 +9,11 @@ import cloudResponses from './fixtures/upstream-cloud-calls.json' with { type: '
 import { cloudProbes, localDataCenter, probeKey, probes, resultBlocks } from './fixtures/data-center.mjs';
 import { connectStdio, httpEndpoint } from './fixtures/mcp-cli.mjs';
 
-// Captured using tools/list from the pinned upstream v0.24.8 service.
+// Upstream v0.24.8 discovery plus the upstream decode_text extension.
 const manifests = {
-  cloud: [98, '81d71dc377267fbb9ef9aebe60fbe91d3c2d546fb326446583180e35ff4a9cee'],
-  dc: [96, 'de9ea7b1acbad085ee5975bb9b852d43aa661a8db0650038bf890b3d639464cc'],
-  readonly: [57, '023bf235cdee61bd3603e426b27192836c65a2089f95414fb7eeb3f0b07dbcac'],
+  cloud: [98, '9b516ffb0e776e07baebeebd3a7343d0cb9398e6a7e2c883549f8363128bc200'],
+  dc: [96, 'd47c81979d711afdce4ba538121544c575e043bae98f74f76213c2cfde8ba032'],
+  readonly: [57, '1403452620a98b4b77b8df546f8039a0abfa94888ef081d114a6de2b0aa13608'],
 };
 
 function canonical(v) {

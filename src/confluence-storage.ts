@@ -11,7 +11,7 @@ const languages = new Set((
   'puppet py qml r racket rst ruby rust sass scala scheme shell smalltalk splunk sql standardml swift tcl tex toml tsx ' +
   'typescript vala vb verilog vhdl xml xquery yaml'
 ).split(' '));
-const aliases = new Map([['csharp', 'c#'], ['erlang', 'erl'], ['javascript', 'js'], ['python', 'py']]);
+const aliases = new Map([['c++', 'cpp'], ['csharp', 'c#'], ['erlang', 'erl'], ['javascript', 'js'], ['python', 'py']]);
 const macro = (name: string, body: string) =>
   `<ac:structured-macro ac:name="${name}" ac:schema-version="1">${body}</ac:structured-macro>`;
 const parameter = (name: string, value: string) => `<ac:parameter ac:name="${name}">${xml(value)}</ac:parameter>`;
@@ -21,7 +21,7 @@ export function confluenceStorage(markdown: string, anchors = false, layout?: st
   renderer.code = ({ text, lang }) => {
     const language = lang?.trim() ?? '';
     const id = aliases.get(language) ?? (languages.has(language) ? language : 'none');
-    const code = text.trimEnd().replaceAll(']]>', ']]]]><![CDATA[>');
+    const code = text.replaceAll(']]>', ']]]]><![CDATA[>');
     return macro('code', parameter('language', id) + `<ac:plain-text-body><![CDATA[${code}]]></ac:plain-text-body>`);
   };
   renderer.paragraph = function ({ tokens }) { return `<p>${this.parser.parseInline(tokens)}</p>`; };

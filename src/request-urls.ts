@@ -7,7 +7,7 @@ for (const [base, width] of [["0.0.0.0", 8], ["127.0.0.0", 8], ["169.254.0.0", 1
 }
 blocked.addAddress("168.63.129.16");
 blocked.addAddress("100.100.100.200");
-for (const [base, width] of [["::", 96], ["::ffff:0:0", 96], ["fe80::", 10], ["ff00::", 8], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2002::", 16], ["2001::", 32]] as const) {
+for (const [base, width] of [["::", 96], ["::ffff:0:0", 96], ["::ffff:0:0:0", 96], ["fe80::", 10], ["ff00::", 8], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2002::", 16], ["2001::", 32]] as const) {
   blocked.addSubnet(base, width, "ipv6");
 }
 const privateRanges = new BlockList();

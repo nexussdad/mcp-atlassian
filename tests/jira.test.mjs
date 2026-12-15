@@ -81,15 +81,15 @@ test("a Jira Cloud issue creation uses ADF, additional fields, and account ID", 
 });
 
 test("explicit internal JSM comments use the service desk endpoint even on Cloud", async t => {
-  const jira = client(t, "cloud", [{}, {}]);
+  const jira = client(t, "cloud", [{}, {}, {}]);
   await jira.call("add_comment", { issue_key: "OPS-2", body: "internal", public: false });
-  assert.equal(jira.requests[0].url.pathname, "/context/rest/servicedeskapi/request/OPS-2/comment");
-  assert.deepEqual(jira.requests[0].body, { body: "internal", public: false });
+  assert.equal(jira.requests[1].url.pathname, "/context/rest/servicedeskapi/request/OPS-2/comment");
+  assert.deepEqual(jira.requests[1].body, { body: "internal", public: false });
   await jira.call("add_comment", {
     issue_key: "OPS-2", body: "internal", public: false, visibility: { type: "group", value: "ops" },
   });
-  assert.equal(jira.requests[1].url.pathname, "/context/rest/api/3/issue/OPS-2/comment");
-  assert.deepEqual(jira.requests[1].body.visibility, { type: "group", value: "ops" });
+  assert.equal(jira.requests[2].url.pathname, "/context/rest/api/3/issue/OPS-2/comment");
+  assert.deepEqual(jira.requests[2].body.visibility, { type: "group", value: "ops" });
 });
 
 test("DC named transitions resolve before writing and keep plain text comment bodies", async t => {
@@ -119,12 +119,12 @@ test("project metadata traverses pages and get_issue honours a zero comment limi
 
 test("internal-only policy resolves moved issue aliases and rejects public comments", async t => {
   const resolved = { body: { id: "101", key: "HELP-1", fields: { project: { key: "HELP" } } } };
-  const jira = client(t, "cloud", [resolved, resolved, {}], { JIRA_INTERNAL_ONLY_PROJECTS: " help " });
+  const jira = client(t, "cloud", [resolved, resolved, {}, {}], { JIRA_INTERNAL_ONLY_PROJECTS: " help " });
   await assert.rejects(jira.call("add_comment", { issue_key: "OLD-1", body: "private" }), /public=false/);
   assert.equal(jira.requests.length, 1);
   await jira.call("add_comment", { issue_key: "OLD-1", body: "private", public: false });
-  assert.equal(jira.requests[2].url.pathname, "/context/rest/servicedeskapi/request/HELP-1/comment");
-  assert.equal(jira.requests[2].body.public, false);
+  assert.equal(jira.requests[3].url.pathname, "/context/rest/servicedeskapi/request/HELP-1/comment");
+  assert.equal(jira.requests[3].body.public, false);
   await assert.rejects(jira.call("update_issue", {
     issue_key: "OLD-1", fields: { comment: { body: "guarded" } },
   }), /jira_add_comment/);
@@ -224,4 +224,13 @@ test("Jira project policy removes restricted attributes from rendered issues and
   assert.deepEqual(JSON.parse(JSON.stringify(result.rendered_fields)), {
     description: `<p>TEAM-1 ${safe} ${external}</p>`, comment: [{ id: '1', body: '<p>TEAM-1</p>' }],
   });
+});
+
+test("non-request internal notes carry the Jira Service Management property only after a definite 404", async t => {
+  const jira = client(t, "cloud", [{status:404}, {}, {status:403}]);
+  const args = {issue_key:"OPS-1",body:"note",public:false};
+  await jira.call("add_comment",args);
+  assert.deepEqual(jira.requests[1].body.properties,[{key:"sd.public.comment",value:{internal:true}}]);
+  await assert.rejects(jira.call("add_comment",args));
+  assert.equal(jira.requests.length,3);
 });

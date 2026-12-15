@@ -399,7 +399,7 @@ export function confluenceTools(env: NodeJS.ProcessEnv): Tool[] {
       ...(args.is_minor_edit !== undefined ? { minorEdit: args.is_minor_edit } : {}) };
     const common = { title: args.title, version };
     const body = cloud ? { ...common, id: args.page_id, status: 'current', body: storage, parentId: args.parent_id }
-      : { ...common, type: 'page', body: { storage }, ancestors: args.parent_id ? [{ id: args.parent_id }] : undefined };
+      : { ...common, type: current.type === 'blogpost' ? 'blogpost' : 'page', body: { storage }, ancestors: args.parent_id ? [{ id: args.parent_id }] : undefined };
     return api.request(byId(args.page_id), { method: 'PUT', body });
   }
 
@@ -594,15 +594,21 @@ export function confluenceTools(env: NodeJS.ProcessEnv): Tool[] {
     }), 'Inline comment added successfully', `Error adding inline comment to page ${a.page_id}`);
   }, true);
 
-  tool('reply_to_comment', 'Reply to a footer comment.', { comment_id: id, body: name, content_format: format }, async a => {
+  tool('reply_to_comment', 'Reply in a footer or inline thread.', { comment_id: id, body: name, content_format: format }, async a => {
     const storage = { representation: 'storage', value: await contentXhtml(a, 'body') };
     if (cloud) {
+      let route = 'api/v2/footer-comments';
+      const path = '/' + segment(a.comment_id);
+      const parent = await get(route + path).catch(error => {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+        route = 'api/v2/inline-comments';
+        return get(route + path);
+      });
       if (allowed.size) {
-        const parent = await get('api/v2/footer-comments/' + segment(a.comment_id));
         if (!parent.pageId) throw new Error('Cannot resolve the page containing the comment');
         await ensurePage(String(parent.pageId));
       }
-      return commentReply(() => post('api/v2/footer-comments', { parentCommentId: a.comment_id, body: storage }),
+      return commentReply(() => post(route, { parentCommentId: a.comment_id, body: storage }),
         'Reply added successfully', `Error replying to comment ${a.comment_id}`);
     }
     const parent = await get(content + '/' + segment(a.comment_id), { expand: 'container,ancestors' });
@@ -611,7 +617,7 @@ export function confluenceTools(env: NodeJS.ProcessEnv): Tool[] {
     if (!page?.id) throw new Error('Cannot resolve the page containing the comment');
     await ensurePage(String(page.id));
     return commentReply(() => post(content, { type: 'comment', container: { type: 'page', id: page.id },
-      ancestors: [{ id: a.comment_id }], body: { storage } }), 'Reply added successfully', `Error replying to comment ${a.comment_id}`);
+      ancestors: [{ id: a.comment_id }], ...(parent.extensions?.location === 'inline' ? { extensions: { location: 'inline' } } : {}), body: { storage } }), 'Reply added successfully', `Error replying to comment ${a.comment_id}`);
   }, true);
 
   const labelPath = (value: string) => content + '/' + segment(value) + '/label';
